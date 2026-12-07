@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Copy, Check } from "lucide-react";
 import Dialog from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 
 export interface DadosDocumentoItem {
   /** ID PCA no PNCP. */
@@ -43,6 +44,7 @@ export default function ModalDocumentoItem({
 }: ModalDocumentoItemProps) {
   const [copiado, setCopiado] = useState(false);
   const areaRef = useRef<HTMLDivElement>(null);
+  const { toast } = useToast();
 
   if (!dados) return null;
 
@@ -85,6 +87,33 @@ export default function ModalDocumentoItem({
     selecao.addRange(intervalo);
   }
 
+  /**
+   * Copia o conteúdo selecionado com o comando clássico do navegador.
+   * Usado quando a API moderna de área de transferência é bloqueada
+   * (permissão negada, contexto sem HTTPS ou iframe restrito).
+   * Retorna true quando o comando foi aceito.
+   */
+  function copiarComSelecao(): boolean {
+    const area = areaRef.current;
+    if (!area) return false;
+    const selecao = window.getSelection();
+    if (!selecao) return false;
+    const intervalo = document.createRange();
+    intervalo.selectNodeContents(area);
+    selecao.removeAllRanges();
+    selecao.addRange(intervalo);
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    }
+  }
+
+  /** Limpa a seleção para o usuário não achar que ainda precisa copiar. */
+  function limparSelecao() {
+    window.getSelection()?.removeAllRanges();
+  }
+
   /** Copia o documento preservando a formatação (HTML + texto puro). */
   async function copiar() {
     const area = areaRef.current;
@@ -92,7 +121,9 @@ export default function ModalDocumentoItem({
 
     const html = area.innerHTML;
     const texto = area.innerText;
+    let copiou = false;
 
+    // 1) API moderna: HTML (negrito dos rótulos) + texto puro.
     try {
       if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
         await navigator.clipboard.write([
@@ -101,16 +132,41 @@ export default function ModalDocumentoItem({
             "text/plain": new Blob([texto], { type: "text/plain" }),
           }),
         ]);
-      } else {
-        selecionarConteudo();
-        document.execCommand("copy");
+        copiou = true;
       }
+    } catch {
+      copiou = false;
+    }
+
+    // 2) Comando clássico a partir da seleção (mantém a formatação).
+    if (!copiou) copiou = copiarComSelecao();
+
+    // 3) Último recurso: apenas texto puro.
+    if (!copiou) {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(texto);
+          copiou = true;
+        }
+      } catch {
+        copiou = false;
+      }
+    }
+
+    if (copiou) {
+      limparSelecao();
       setCopiado(true);
       window.setTimeout(() => setCopiado(false), 2000);
-    } catch {
-      // Sem permissão de área de transferência: mantém a seleção para Ctrl+C.
-      selecionarConteudo();
+      toast("Documento copiado para a área de transferência.", "sucesso");
+      return;
     }
+
+    // Nenhum método funcionou: deixa selecionado para o Ctrl+C manual.
+    selecionarConteudo();
+    toast(
+      "Não foi possível copiar automaticamente. O texto foi selecionado: pressione Ctrl+C.",
+      "erro",
+    );
   }
 
   return (

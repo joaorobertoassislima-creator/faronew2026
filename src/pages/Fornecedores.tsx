@@ -124,6 +124,7 @@ export default function Fornecedores() {
   const [erroFormulario, setErroFormulario] = useState<string | null>(null);
 
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [modoDocumento, setModoDocumento] = useState<"pj" | "pf" | null>(null);
   const [buscandoCep, setBuscandoCep] = useState(false);
   const [excluindo, setExcluindo] = useState<Fornecedor | null>(null);
   const [processandoExclusao, setProcessandoExclusao] = useState(false);
@@ -220,6 +221,7 @@ export default function Fornecedores() {
     setEditando(null);
     setFormulario(FORMULARIO_VAZIO);
     setErroFormulario(null);
+    setModoDocumento(null);
     setDialogoAberto(true);
   }
 
@@ -253,6 +255,7 @@ export default function Fornecedores() {
       observacoes: fornecedor.observacoes ?? "",
     });
     setErroFormulario(null);
+    setModoDocumento(fornecedor.tipo_pessoa === "pf" ? "pf" : "pj");
     setDialogoAberto(true);
   }
 
@@ -260,9 +263,21 @@ export default function Fornecedores() {
     setFormulario((atual) => ({ ...atual, [campo]: valor }));
   }
 
+  const ehPessoaFisica = modoDocumento === "pf";
+
   async function salvar() {
+    if (!modoDocumento) {
+      setErroFormulario(
+        "Informe o CPF ou o CNPJ e clique na lupa para abrir o cadastro.",
+      );
+      return;
+    }
     if (!formulario.razao_social.trim()) {
-      setErroFormulario("Informe a razão social do fornecedor.");
+      setErroFormulario(
+        ehPessoaFisica
+          ? "Informe o nome completo da pessoa física."
+          : "Informe a razão social do fornecedor.",
+      );
       return;
     }
     const digitosCnpj = somenteDigitos(formulario.cnpj);
@@ -335,15 +350,29 @@ export default function Fornecedores() {
     await carregar();
   }
 
-  async function buscarDadosCnpj() {
+  async function buscarDadosDocumento() {
     const digitos = somenteDigitos(formulario.cnpj);
+    if (digitos.length === 11) {
+      // Pessoa física: não há consulta externa; abrimos os campos de identificação.
+      setErroFormulario(null);
+      setFormulario((atual) => ({
+        ...atual,
+        cnpj: formatarDocumento(digitos),
+        tipo_pessoa: "pf",
+      }));
+      setModoDocumento("pf");
+      return;
+    }
     if (digitos.length !== 14) {
-      setErroFormulario("Informe um CNPJ com 14 dígitos para consultar os dados.");
+      setErroFormulario(
+        "Informe um CPF com 11 dígitos ou um CNPJ com 14 dígitos para continuar.",
+      );
       return;
     }
 
     setBuscandoCnpj(true);
     setErroFormulario(null);
+    setFormulario((atual) => ({ ...atual, tipo_pessoa: "pj" }));
     try {
       const resposta = await fetch(`https://api.opencnpj.org/${digitos}`);
       if (!resposta.ok) {
@@ -381,11 +410,13 @@ export default function Fornecedores() {
         site: texto("site") || atual.site,
       }));
 
+      setModoDocumento("pj");
       toast("Dados preenchidos. Você pode editá-los antes de salvar.");
     } catch {
       const mensagem =
         "Não foi possível consultar o CNPJ. Verifique o número e tente novamente.";
       setErroFormulario(mensagem);
+      setModoDocumento("pj");
       toast(mensagem, "erro");
     } finally {
       setBuscandoCnpj(false);
@@ -811,7 +842,7 @@ export default function Fornecedores() {
         titulo={
           editando ? `Editar fornecedor ${editando.razao_social}` : "Novo fornecedor"
         }
-        descricao="Cadastro individual: dados da empresa, endereço, contatos, responsável e dados bancários."
+        descricao="Cadastro individual: identificação, endereço, contatos, responsável e dados bancários."
         aoFechar={() => setDialogoAberto(false)}
         rodape={
           <>
@@ -836,15 +867,17 @@ export default function Fornecedores() {
           <section className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               <Search className="h-4 w-4 text-primary" />
-              CNPJ
+              CPF / CNPJ
             </h3>
             <p className="text-xs text-muted-foreground">
-              Informe o CNPJ e clique na lupa para buscar os dados da empresa
-              automaticamente. Os campos preenchidos podem ser editados.
+              Informe o documento e clique na lupa. Para CNPJ, os dados da empresa são
+              buscados automaticamente; para CPF, os campos de identificação da pessoa
+              física são abertos para preenchimento. Os campos preenchidos podem ser
+              editados.
             </p>
             <div className="flex items-start gap-2">
               <div className="flex-1">
-                <Label htmlFor="cnpj">CNPJ *</Label>
+                <Label htmlFor="cnpj">CPF / CNPJ *</Label>
                 <Input
                   id="cnpj"
                   className="mt-1"
@@ -853,7 +886,7 @@ export default function Fornecedores() {
                   onChange={(evento) =>
                     alterar("cnpj", mascaraDocumento(evento.target.value))
                   }
-                  placeholder="00.000.000/0000-00"
+                  placeholder="00.000.000/0000-00 ou 000.000.000-00"
                 />
               </div>
               <Button
@@ -861,10 +894,10 @@ export default function Fornecedores() {
                 variant="outline"
                 size="icon"
                 className="mt-7"
-                title="Buscar dados pelo CNPJ"
-                aria-label="Buscar dados pelo CNPJ"
+                title="Buscar dados pelo CPF ou CNPJ"
+                aria-label="Buscar dados pelo CPF ou CNPJ"
                 disabled={buscandoCnpj}
-                onClick={() => void buscarDadosCnpj()}
+                onClick={() => void buscarDadosDocumento()}
               >
                 {buscandoCnpj ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -873,65 +906,83 @@ export default function Fornecedores() {
                 )}
               </Button>
             </div>
+            {!modoDocumento && (
+              <p className="text-xs text-muted-foreground">
+                O restante do cadastro é liberado depois que o documento for informado e
+                a lupa for clicada.
+              </p>
+            )}
           </section>
 
+          {modoDocumento && (
+            <>
           <section className="space-y-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               <Building2 className="h-4 w-4 text-primary" />
-              Identificação
+              {ehPessoaFisica ? "Identificação da pessoa física" : "Identificação"}
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <Label htmlFor="razao-social">Razão social *</Label>
+                <Label htmlFor="razao-social">
+                  {ehPessoaFisica ? "Nome completo *" : "Razão social *"}
+                </Label>
                 <Input
                   id="razao-social"
                   className="mt-1"
                   value={formulario.razao_social}
                   onChange={(evento) => alterar("razao_social", evento.target.value)}
-                  placeholder="Nome completo da empresa"
-                />
-              </div>
-              <div>
-                <Label htmlFor="nome-fantasia">Nome fantasia</Label>
-                <Input
-                  id="nome-fantasia"
-                  className="mt-1"
-                  value={formulario.nome_fantasia}
-                  onChange={(evento) => alterar("nome_fantasia", evento.target.value)}
-                  placeholder="Como é conhecido no mercado"
-                />
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="inscricao-estadual">Inscrição estadual</Label>
-                <Input
-                  id="inscricao-estadual"
-                  className="mt-1"
-                  value={formulario.inscricao_estadual}
-                  onChange={(evento) =>
-                    alterar("inscricao_estadual", evento.target.value)
+                  placeholder={
+                    ehPessoaFisica
+                      ? "Nome completo da pessoa"
+                      : "Nome completo da empresa"
                   }
-                  placeholder="Número da IE"
                 />
               </div>
-              <div>
-                <Label htmlFor="natureza-social">Natureza social</Label>
-                <Select
-                  id="natureza-social"
-                  className="mt-1"
-                  value={formulario.natureza_social}
-                  onChange={(evento) => alterar("natureza_social", evento.target.value)}
-                >
-                  <option value="">Não informada</option>
-                  {NATUREZAS_SOCIAIS.map((natureza) => (
-                    <option key={natureza} value={natureza}>
-                      {natureza}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              {!ehPessoaFisica && (
+                <div>
+                  <Label htmlFor="nome-fantasia">Nome fantasia</Label>
+                  <Input
+                    id="nome-fantasia"
+                    className="mt-1"
+                    value={formulario.nome_fantasia}
+                    onChange={(evento) => alterar("nome_fantasia", evento.target.value)}
+                    placeholder="Como é conhecido no mercado"
+                  />
+                </div>
+              )}
             </div>
+            {!ehPessoaFisica && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="inscricao-estadual">Inscrição estadual</Label>
+                  <Input
+                    id="inscricao-estadual"
+                    className="mt-1"
+                    value={formulario.inscricao_estadual}
+                    onChange={(evento) =>
+                      alterar("inscricao_estadual", evento.target.value)
+                    }
+                    placeholder="Número da IE"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="natureza-social">Natureza social</Label>
+                  <Select
+                    id="natureza-social"
+                    className="mt-1"
+                    value={formulario.natureza_social}
+                    onChange={(evento) => alterar("natureza_social", evento.target.value)}
+                  >
+                    <option value="">Não informada</option>
+                    {NATUREZAS_SOCIAIS.map((natureza) => (
+                      <option key={natureza} value={natureza}>
+                        {natureza}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+            )}
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
                 <Label htmlFor="tipo-pessoa">Tipo de pessoa</Label>
@@ -939,6 +990,7 @@ export default function Fornecedores() {
                   id="tipo-pessoa"
                   className="mt-1"
                   value={formulario.tipo_pessoa}
+                  disabled={ehPessoaFisica}
                   onChange={(evento) => alterar("tipo_pessoa", evento.target.value)}
                 >
                   {TIPOS_PESSOA.map((tipo) => (
@@ -1206,6 +1258,8 @@ export default function Fornecedores() {
               placeholder="Informações adicionais sobre o fornecedor"
             />
           </section>
+            </>
+          )}
         </div>
       </Dialog>
 

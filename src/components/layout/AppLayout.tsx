@@ -27,6 +27,7 @@ import { useNotificacoes } from "@/lib/notificacoesContexto";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import ModalAjuda from "@/components/layout/ModalAjuda";
 
 interface ItemMenu {
   titulo: string;
@@ -146,6 +147,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const navegar = useNavigate();
   const [menuAberto, setMenuAberto] = useState(false);
   const [perfilExpandido, setPerfilExpandido] = useState(false);
+  const [ajudaAberta, setAjudaAberta] = useState(false);
   const { toast } = useToast();
   const { naoLidas } = useNotificacoes();
 
@@ -263,7 +265,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => {
               setPerfilExpandido(false);
-              toast("Ajuda: módulo em construção.", "info");
+              setAjudaAberta(true);
             }}
             className="flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
@@ -348,6 +350,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </aside>
         </div>
       )}
+
+      {/* Modal de Ajuda */}
+      <ModalAjuda aberto={ajudaAberta} aoFechar={() => setAjudaAberta(false)} />
 
       {/* Conteúdo */}
       <main className="pb-20 lg:pb-8 lg:pl-64">

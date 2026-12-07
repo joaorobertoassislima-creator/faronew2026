@@ -123,6 +123,33 @@ function proximoCodigoClasse(codigos: string[], prefixoEspecifico: string): stri
   return `${prefixoEspecifico}.${String(proximo).padStart(2, "0")}`;
 }
 
+/** Escapa caracteres especiais para montar a expressão regular do realce. */
+function escaparRegex(texto: string): string {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Texto com o trecho pesquisado realçado. */
+function Realce({ texto, termo }: { texto: string; termo: string }) {
+  if (!termo) return <>{texto}</>;
+  const partes = texto.split(new RegExp(`(${escaparRegex(termo)})`, "gi"));
+  return (
+    <>
+      {partes.map((parte, indice) =>
+        parte.toLowerCase() === termo.toLowerCase() ? (
+          <mark
+            key={indice}
+            className="rounded bg-amber-200 px-0.5 font-semibold text-foreground"
+          >
+            {parte}
+          </mark>
+        ) : (
+          <span key={indice}>{parte}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 const GERAL_VAZIO: FormularioGeral = { id: null, codigo: "", descricao: "" };
 const ESPECIFICO_VAZIO: FormularioEspecifico = {
   id: null,
@@ -287,29 +314,89 @@ export default function PCAItens() {
     return mapa;
   }, [contratos]);
 
-  const filtrados = useMemo(() => {
-    if (!termo) return gerais;
-    return gerais.filter((geral) => {
-      const especificosDoGeral = especificosPorGeral[geral.id] ?? [];
-      const classesDoGeral = especificosDoGeral.flatMap(
-        (esp) => classesPorEspecifico[esp.id] ?? [],
-      );
-      const alvo = [
-        geral.codigo,
-        geral.descricao,
-        ...especificosDoGeral.flatMap((esp) => [
-          esp.codigo,
-          esp.descricao,
-          esp.id_pncp ?? "",
-          esp.id_documento_demanda ?? "",
-        ]),
-        ...classesDoGeral.flatMap((cls) => [cls.codigo, cls.descricao]),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return alvo.includes(termo);
-    });
-  }, [gerais, especificosPorGeral, classesPorEspecifico, termo]);
+  /**
+   * Árvore exibida: sem busca devolve tudo; com busca devolve apenas os itens
+   * que contêm o termo e os níveis acima deles, para o usuário ver onde está
+   * cada resultado.
+   */
+  const arvore = useMemo(() => {
+    const todosItens = itensContratoPorClasse;
+
+    if (!termo) {
+      return {
+        gerais,
+        especificosPorGeral,
+        classesPorEspecifico,
+        itensPorClasse: todosItens,
+        resultados: 0,
+      };
+    }
+
+    const mapaEspecificos: Record<string, ItemEspecificoPCA[]> = {};
+    const mapaClasses: Record<string, ClassePCA[]> = {};
+    const mapaItens: Record<string, ItemContratoPCA[]> = {};
+    const geraisVisiveis: ItemGeralPCA[] = [];
+    let resultados = 0;
+
+    const combina = (...valores: (string | null | undefined)[]) =>
+      valores.some((valor) => (valor ?? "").toLowerCase().includes(termo));
+
+    for (const geral of gerais) {
+      const geralCombina = combina(geral.codigo, geral.descricao);
+      const especificosVisiveis: ItemEspecificoPCA[] = [];
+
+      for (const especifico of especificosPorGeral[geral.id] ?? []) {
+        const classesVisiveis: ClassePCA[] = [];
+
+        for (const classe of classesPorEspecifico[especifico.id] ?? []) {
+          const classeCombina = combina(classe.codigo, classe.descricao);
+          const itensVisiveis = (todosItens[classe.id] ?? []).filter((item) =>
+            combina(item.codigo, item.descricao),
+          );
+
+          if (classeCombina || itensVisiveis.length > 0) {
+            classesVisiveis.push(classe);
+            mapaItens[classe.id] = itensVisiveis;
+            if (classeCombina) resultados += 1;
+            resultados += itensVisiveis.length;
+          }
+        }
+
+        const especificoCombina = combina(
+          especifico.codigo,
+          especifico.descricao,
+          especifico.id_pncp,
+          especifico.id_documento_demanda,
+        );
+
+        if (especificoCombina || classesVisiveis.length > 0) {
+          especificosVisiveis.push(especifico);
+          mapaClasses[especifico.id] = classesVisiveis;
+          if (especificoCombina) resultados += 1;
+        }
+      }
+
+      if (geralCombina || especificosVisiveis.length > 0) {
+        geraisVisiveis.push(geral);
+        mapaEspecificos[geral.id] = especificosVisiveis;
+        if (geralCombina) resultados += 1;
+      }
+    }
+
+    return {
+      gerais: geraisVisiveis,
+      especificosPorGeral: mapaEspecificos,
+      classesPorEspecifico: mapaClasses,
+      itensPorClasse: mapaItens,
+      resultados,
+    };
+  }, [
+    gerais,
+    especificosPorGeral,
+    classesPorEspecifico,
+    itensContratoPorClasse,
+    termo,
+  ]);
 
   const totais = useMemo(() => {
     let valor = 0;
@@ -861,6 +948,13 @@ export default function PCAItens() {
             />
           </div>
 
+          {termo && (
+            <p className="text-xs text-muted-foreground">
+              {arvore.resultados} resultado(s) para “{busca.trim()}”. Os níveis
+              com resultado aparecem expandidos e o termo fica realçado.
+            </p>
+          )}
+
           {erro && (
             <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {erro}
@@ -872,20 +966,23 @@ export default function PCAItens() {
               <Loader2 className="h-4 w-4 animate-spin" />
               Carregando itens...
             </div>
-          ) : filtrados.length === 0 ? (
+          ) : arvore.gerais.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground">
-              Nenhum item encontrado.
+              {termo
+                ? `Nenhum resultado para “${busca.trim()}”.`
+                : "Nenhum item encontrado."}
             </div>
           ) : (
             <div className="space-y-2">
-              {filtrados.map((geral) => {
-                const especificosDoGeral = especificosPorGeral[geral.id] ?? [];
+              {arvore.gerais.map((geral) => {
+                const especificosDoGeral =
+                  arvore.especificosPorGeral[geral.id] ?? [];
                 const classesDoGeral = especificosDoGeral.reduce(
                   (soma, esp) =>
-                    soma + (classesPorEspecifico[esp.id] ?? []).length,
+                    soma + (arvore.classesPorEspecifico[esp.id] ?? []).length,
                   0,
                 );
-                const aberto = expandidos[geral.id] ?? false;
+                const aberto = expandidos[geral.id] ?? Boolean(termo);
                 return (
                   <div
                     key={geral.id}
@@ -906,9 +1003,11 @@ export default function PCAItens() {
                       </button>
                       <div className="min-w-0 flex-1">
                         <p className="font-mono text-sm font-semibold text-primary">
-                          {geral.codigo}
+                          <Realce texto={geral.codigo} termo={termo} />
                         </p>
-                        <p className="truncate text-sm">{geral.descricao}</p>
+                        <p className="truncate text-sm">
+                          <Realce texto={geral.descricao} termo={termo} />
+                        </p>
                         <p className="text-xs text-muted-foreground">
                           {especificosDoGeral.length} específico(s) ·{" "}
                           {classesDoGeral} classe(s)
@@ -947,14 +1046,16 @@ export default function PCAItens() {
                       <div className="space-y-2 border-t border-border p-3">
                         {especificosDoGeral.length === 0 ? (
                           <p className="text-xs text-muted-foreground">
-                            Nenhum item específico neste nível.
+                            {termo
+                              ? "Nenhum resultado neste nível."
+                              : "Nenhum item específico neste nível."}
                           </p>
                         ) : (
                           especificosDoGeral.map((especifico) => {
                             const classesDoEspecifico =
-                              classesPorEspecifico[especifico.id] ?? [];
+                              arvore.classesPorEspecifico[especifico.id] ?? [];
                             const abertoEspecifico =
-                              expandidos[especifico.id] ?? false;
+                              expandidos[especifico.id] ?? Boolean(termo);
                             return (
                               <div
                                 key={especifico.id}
@@ -977,15 +1078,36 @@ export default function PCAItens() {
                                   </button>
                                   <div className="min-w-0 flex-1">
                                     <p className="font-mono text-sm font-semibold text-primary">
-                                      {especifico.codigo}
+                                      <Realce
+                                        texto={especifico.codigo}
+                                        termo={termo}
+                                      />
                                     </p>
                                     <p className="truncate text-sm">
-                                      {especifico.descricao}
+                                      <Realce
+                                        texto={especifico.descricao}
+                                        termo={termo}
+                                      />
                                     </p>
                                     <p className="text-xs text-muted-foreground">
-                                      ID PNCP: {especifico.id_pncp || "—"} · ID
-                                      Demanda:{" "}
-                                      {especifico.id_documento_demanda || "—"}
+                                      ID PNCP:{" "}
+                                      {especifico.id_pncp ? (
+                                        <Realce
+                                          texto={especifico.id_pncp}
+                                          termo={termo}
+                                        />
+                                      ) : (
+                                        "—"
+                                      )}{" "}
+                                      · ID Demanda:{" "}
+                                      {especifico.id_documento_demanda ? (
+                                        <Realce
+                                          texto={especifico.id_documento_demanda}
+                                          termo={termo}
+                                        />
+                                      ) : (
+                                        "—"
+                                      )}
                                     </p>
                                   </div>
                                   {podeEditar && (
@@ -1036,7 +1158,9 @@ export default function PCAItens() {
                                   <div className="space-y-2 border-t border-border p-3">
                                     {classesDoEspecifico.length === 0 ? (
                                       <p className="text-xs text-muted-foreground">
-                                        Nenhuma classe/grupo neste nível.
+                                        {termo
+                                          ? "Nenhum resultado neste nível."
+                                          : "Nenhuma classe/grupo neste nível."}
                                       </p>
                                     ) : (
                                       classesDoEspecifico.map((classe) => (
@@ -1047,10 +1171,16 @@ export default function PCAItens() {
                                           <div className="flex items-start gap-3 p-3">
                                             <div className="min-w-0 flex-1">
                                             <p className="font-mono text-sm font-semibold text-emerald-800">
-                                              {classe.codigo}
+                                              <Realce
+                                                texto={classe.codigo}
+                                                termo={termo}
+                                              />
                                             </p>
                                             <p className="text-sm text-emerald-900">
-                                              {classe.descricao}
+                                              <Realce
+                                                texto={classe.descricao}
+                                                termo={termo}
+                                              />
                                             </p>
                                             <p className="text-xs text-muted-foreground">
                                               Quantidade:{" "}
@@ -1120,10 +1250,10 @@ export default function PCAItens() {
                                             </div>
                                           )}
                                           </div>
-                                          {(itensContratoPorClasse[classe.id] ??
+                                          {(arvore.itensPorClasse[classe.id] ??
                                             []).length > 0 && (
                                             <div className="space-y-2 border-t border-border p-3">
-                                              {(itensContratoPorClasse[classe.id] ??
+                                              {(arvore.itensPorClasse[classe.id] ??
                                                 []).map((item) => {
                                                   const contratoVinculado =
                                                     item.contrato_id
@@ -1138,10 +1268,16 @@ export default function PCAItens() {
                                                     >
                                                       <div className="min-w-0 flex-1">
                                                         <p className="font-mono text-xs font-semibold text-primary">
-                                                          {item.codigo}
+                                                          <Realce
+                                                            texto={item.codigo}
+                                                            termo={termo}
+                                                          />
                                                         </p>
                                                         <p className="text-sm">
-                                                          {item.descricao}
+                                                          <Realce
+                                                            texto={item.descricao}
+                                                            termo={termo}
+                                                          />
                                                         </p>
                                                         <p className="text-xs text-muted-foreground">
                                                           Contrato:{" "}

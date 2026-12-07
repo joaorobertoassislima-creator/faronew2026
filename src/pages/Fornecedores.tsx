@@ -124,6 +124,7 @@ export default function Fornecedores() {
   const [erroFormulario, setErroFormulario] = useState<string | null>(null);
 
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [buscandoCep, setBuscandoCep] = useState(false);
   const [excluindo, setExcluindo] = useState<Fornecedor | null>(null);
   const [processandoExclusao, setProcessandoExclusao] = useState(false);
   const [pagina, setPagina] = useState(0);
@@ -388,6 +389,52 @@ export default function Fornecedores() {
       toast(mensagem, "erro");
     } finally {
       setBuscandoCnpj(false);
+    }
+  }
+
+  async function buscarDadosCep() {
+    const digitos = somenteDigitos(formulario.cep);
+    if (digitos.length !== 8) {
+      const mensagem = "Informe um CEP com 8 dígitos para consultar o endereço.";
+      setErroFormulario(mensagem);
+      toast(mensagem, "erro");
+      return;
+    }
+
+    setBuscandoCep(true);
+    setErroFormulario(null);
+    try {
+      const resposta = await fetch(`https://viacep.com.br/ws/${digitos}/json/`);
+      if (!resposta.ok) {
+        throw new Error("falha na consulta");
+      }
+      const json = (await resposta.json()) as Record<string, unknown>;
+      if (json?.erro) {
+        throw new Error("cep não encontrado");
+      }
+
+      const texto = (chave: string): string => {
+        const valor = json?.[chave];
+        return typeof valor === "string" ? valor.trim() : "";
+      };
+
+      setFormulario((atual) => ({
+        ...atual,
+        cep: mascaraCep(digitos),
+        logradouro: texto("logradouro") || atual.logradouro,
+        bairro: texto("bairro") || atual.bairro,
+        cidade: texto("localidade") || atual.cidade,
+        uf: texto("uf").toUpperCase() || atual.uf,
+      }));
+
+      toast("Endereço preenchido. Você pode editá-lo antes de salvar.");
+    } catch {
+      const mensagem =
+        "Não foi possível consultar o CEP. Verifique o número e tente novamente.";
+      setErroFormulario(mensagem);
+      toast(mensagem, "erro");
+    } finally {
+      setBuscandoCep(false);
     }
   }
 
@@ -924,14 +971,42 @@ export default function Fornecedores() {
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
                 <Label htmlFor="cep">CEP</Label>
-                <Input
-                  id="cep"
-                  className="mt-1"
-                  inputMode="numeric"
-                  value={formulario.cep}
-                  onChange={(evento) => alterar("cep", evento.target.value)}
-                  placeholder="00000-000"
-                />
+                <div className="mt-1 flex items-start gap-2">
+                  <Input
+                    id="cep"
+                    className="flex-1"
+                    inputMode="numeric"
+                    value={formulario.cep}
+                    onChange={(evento) =>
+                      alterar("cep", mascaraCep(evento.target.value))
+                    }
+                    onKeyDown={(evento) => {
+                      if (evento.key === "Enter") {
+                        evento.preventDefault();
+                        void buscarDadosCep();
+                      }
+                    }}
+                    placeholder="00000-000"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    title="Buscar endereço pelo CEP"
+                    aria-label="Buscar endereço pelo CEP"
+                    disabled={buscandoCep}
+                    onClick={() => void buscarDadosCep()}
+                  >
+                    {buscandoCep ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Search className="h-4 w-4" />
+                    )}
+                  </Button>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Clique na lupa para preencher logradouro, bairro, cidade e UF.
+                </p>
               </div>
               <div className="sm:col-span-2">
                 <Label htmlFor="logradouro">Logradouro</Label>

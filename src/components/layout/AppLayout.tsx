@@ -312,14 +312,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
       {/* Menu lateral (desktop) */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border bg-card lg:flex">
-        <div className="flex h-14 items-center gap-2 border-b border-border px-4">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Package className="h-4 w-4" />
-          </span>
-          <div className="leading-tight">
-            <p className="text-sm font-semibold">SisPatri</p>
-            <p className="text-[11px] text-muted-foreground">Ourinhos/SP</p>
-          </div>
+        <div className="flex h-20 items-center justify-center border-b border-border px-4">
+          <img
+            src="/logo-secretaria.png"
+            alt="Secretaria Municipal de Planejamento e Finanças"
+            className="h-14 w-auto max-w-full object-contain"
+          />
         </div>
         <div className="flex-1 overflow-y-auto">{conteudoMenu(() => undefined)}</div>
         {perfilRodape}

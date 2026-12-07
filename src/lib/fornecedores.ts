@@ -95,9 +95,20 @@ export function formatarDocumento(valor: string | null | undefined): string {
   return valor ?? "—";
 }
 
-/** Aplica a máscara de CNPJ enquanto o usuário digita (aceita valores parciais). */
+/** Aplica a máscara de CPF ou CNPJ enquanto o usuário digita (aceita valores parciais). */
 export function mascaraDocumento(valor: string): string {
   const digitos = somenteDigitos(valor).slice(0, 14);
+  if (digitos.length <= 11) {
+    const c1 = digitos.slice(0, 3);
+    const c2 = digitos.slice(3, 6);
+    const c3 = digitos.slice(6, 9);
+    const c4 = digitos.slice(9, 11);
+    let cpf = c1;
+    if (c2) cpf += `.${c2}`;
+    if (c3) cpf += `.${c3}`;
+    if (c4) cpf += `-${c4}`;
+    return cpf;
+  }
   const p1 = digitos.slice(0, 2);
   const p2 = digitos.slice(2, 5);
   const p3 = digitos.slice(5, 8);

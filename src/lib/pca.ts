@@ -61,6 +61,8 @@ export interface ItemContratoPCA {
   codigo: string;
   descricao: string;
   contrato_id: string | null;
+  /** Valor do item (opcional). Não soma no valor total do catálogo. */
+  valor: number | string | null;
   criado_em?: string | null;
   atualizado_em?: string | null;
 }

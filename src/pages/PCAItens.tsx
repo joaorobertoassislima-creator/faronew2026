@@ -1234,7 +1234,6 @@ export default function PCAItens() {
                                           Math.abs(somaItens - valorClasse) >
                                             0.005;
                                         return (
-                                          <>
                                         <div
                                           key={classe.id}
                                           className="rounded-md border border-emerald-200 border-l-4 border-l-emerald-600 bg-gradient-to-r from-emerald-50 to-white"
@@ -1465,9 +1464,8 @@ export default function PCAItens() {
                                             </div>
                                           )}
                                         </div>
-                                          </>
                                         );
-                                      })}
+                                      })
                                     )}
                                   </div>
                                 )}

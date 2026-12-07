@@ -1113,6 +1113,11 @@ export default function PCAItens() {
                               arvore.classesPorEspecifico[especifico.id] ?? [];
                             const abertoEspecifico =
                               expandidos[especifico.id] ?? Boolean(termo);
+                            const somaClasses = classesDoEspecifico.reduce(
+                              (soma, classe) =>
+                                soma + Number(classe.valor ?? 0),
+                              0,
+                            );
                             return (
                               <div
                                 key={especifico.id}
@@ -1167,6 +1172,15 @@ export default function PCAItens() {
                                       )}
                                     </p>
                                   </div>
+                                  {classesDoEspecifico.length > 0 && (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0 font-mono"
+                                      title="Soma dos valores das classes/grupo deste item específico"
+                                    >
+                                      Classes: {formatarMoedaPCA(somaClasses)}
+                                    </Badge>
+                                  )}
                                   {podeEditar && (
                                     <div className="flex items-center gap-1">
                                       <Button

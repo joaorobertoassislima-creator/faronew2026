@@ -1039,6 +1039,16 @@ export default function PCAItens() {
                     soma + (arvore.classesPorEspecifico[esp.id] ?? []).length,
                   0,
                 );
+                const somaEspecificos = especificosDoGeral.reduce(
+                  (soma, esp) =>
+                    soma +
+                    (arvore.classesPorEspecifico[esp.id] ?? []).reduce(
+                      (subtotal, classe) =>
+                        subtotal + Number(classe.valor ?? 0),
+                      0,
+                    ),
+                  0,
+                );
                 const aberto = expandidos[geral.id] ?? Boolean(termo);
                 return (
                   <div
@@ -1070,6 +1080,15 @@ export default function PCAItens() {
                           {classesDoGeral} classe(s)
                         </p>
                       </div>
+                      {classesDoGeral > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 font-mono"
+                          title="Soma dos valores dos itens específicos deste item geral"
+                        >
+                          Específicos: {formatarMoedaPCA(somaEspecificos)}
+                        </Badge>
+                      )}
                       {podeEditar && (
                         <div className="flex items-center gap-1">
                           <Button

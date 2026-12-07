@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ClipboardEvent } from "react";
 import { Copy, Check } from "lucide-react";
 import Dialog from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,9 @@ interface ModalDocumentoItemProps {
  *
  * Mostra o texto gerado para o item (nível 3 - classe/grupo) em um bloco
  * editável: o usuário pode selecionar tudo, copiar com Ctrl+C ou usar o
- * botão "Copiar". O conteúdo é copiado como HTML, de forma que a
- * formatação (negrito dos rótulos) seja mantida ao colar no Word.
+ * botão "Copiar". A cópia é sempre em texto puro (sem HTML): não vai
+ * tabela, negrito, parágrafos com espaçamento nem cor de fundo. Ao colar,
+ * o texto assume a fonte e o tamanho do destino (por exemplo, o Word).
  */
 export default function ModalDocumentoItem({
   aberto,
@@ -88,25 +89,67 @@ export default function ModalDocumentoItem({
   }
 
   /**
-   * Copia o conteúdo selecionado com o comando clássico do navegador.
-   * Usado quando a API moderna de área de transferência é bloqueada
-   * (permissão negada, contexto sem HTTPS ou iframe restrito).
+   * Monta o texto puro do documento a partir do conteúdo exibido:
+   * uma linha por item, sem linhas em branco, sem tabulações e sem
+   * espaços duplicados.
+   */
+  function normalizarTexto(bruto: string): string {
+    return bruto
+      .replace(/\u00a0/g, " ")
+      .split(/\r?\n/)
+      .map((linha) => linha.replace(/[ \t]+/g, " ").trim())
+      .filter((linha) => linha.length > 0)
+      .join("\n");
+  }
+
+  /** Texto puro do documento inteiro (uma linha por item). */
+  function obterTextoPuro(): string {
+    const area = areaRef.current;
+    if (!area) return "";
+    return normalizarTexto(area.innerText);
+  }
+
+  /**
+   * Copia texto puro com o comando clássico do navegador, a partir de um
+   * campo temporário. Usado quando a API moderna de área de transferência
+   * é bloqueada (permissão negada, contexto sem HTTPS ou iframe restrito).
    * Retorna true quando o comando foi aceito.
    */
-  function copiarComSelecao(): boolean {
-    const area = areaRef.current;
-    if (!area) return false;
-    const selecao = window.getSelection();
-    if (!selecao) return false;
-    const intervalo = document.createRange();
-    intervalo.selectNodeContents(area);
-    selecao.removeAllRanges();
-    selecao.addRange(intervalo);
+  function copiarTextoComComando(texto: string): boolean {
+    const campo = document.createElement("textarea");
+    campo.value = texto;
+    campo.setAttribute("readonly", "");
+    campo.setAttribute("aria-hidden", "true");
+    campo.style.position = "fixed";
+    campo.style.top = "0";
+    campo.style.left = "0";
+    campo.style.opacity = "0";
+    campo.style.pointerEvents = "none";
+    document.body.appendChild(campo);
+    campo.focus();
+    campo.select();
+    let copiou = false;
     try {
-      return document.execCommand("copy");
+      copiou = document.execCommand("copy");
     } catch {
-      return false;
+      copiou = false;
     }
+    document.body.removeChild(campo);
+    return copiou;
+  }
+
+  /**
+   * Garante que o Ctrl+C manual também copie apenas texto puro,
+   * em vez do HTML do bloco (negrito, parágrafos e cor de fundo).
+   */
+  function aoCopiar(evento: ClipboardEvent<HTMLDivElement>) {
+    const selecao = window.getSelection();
+    const selecionado =
+      selecao && !selecao.isCollapsed ? selecao.toString() : "";
+    const texto = normalizarTexto(selecionado || obterTextoPuro());
+    if (!texto) return;
+    evento.preventDefault();
+    evento.clipboardData.setData("text/plain", texto);
   }
 
   /** Limpa a seleção para o usuário não achar que ainda precisa copiar. */
@@ -114,50 +157,34 @@ export default function ModalDocumentoItem({
     window.getSelection()?.removeAllRanges();
   }
 
-  /** Copia o documento preservando a formatação (HTML + texto puro). */
+  /** Copia o documento apenas como texto puro, sem nenhuma formatação. */
   async function copiar() {
-    const area = areaRef.current;
-    if (!area) return;
+    const texto = obterTextoPuro();
+    if (!texto) {
+      toast("Não há texto para copiar.", "erro");
+      return;
+    }
 
-    const html = area.innerHTML;
-    const texto = area.innerText;
     let copiou = false;
 
-    // 1) API moderna: HTML (negrito dos rótulos) + texto puro.
+    // 1) API moderna: somente texto puro (nenhum HTML vai para a área de transferência).
     try {
-      if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/html": new Blob([html], { type: "text/html" }),
-            "text/plain": new Blob([texto], { type: "text/plain" }),
-          }),
-        ]);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(texto);
         copiou = true;
       }
     } catch {
       copiou = false;
     }
 
-    // 2) Comando clássico a partir da seleção (mantém a formatação).
-    if (!copiou) copiou = copiarComSelecao();
-
-    // 3) Último recurso: apenas texto puro.
-    if (!copiou) {
-      try {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(texto);
-          copiou = true;
-        }
-      } catch {
-        copiou = false;
-      }
-    }
+    // 2) Comando clássico, também com texto puro.
+    if (!copiou) copiou = copiarTextoComComando(texto);
 
     if (copiou) {
       limparSelecao();
       setCopiado(true);
       window.setTimeout(() => setCopiado(false), 2000);
-      toast("Documento copiado para a área de transferência.", "sucesso");
+      toast("Documento copiado como texto puro.", "sucesso");
       return;
     }
 
@@ -173,7 +200,7 @@ export default function ModalDocumentoItem({
     <Dialog
       aberto={aberto}
       titulo="Documento do Item - Copiar/Colar"
-      descricao='Selecione o texto abaixo e copie (Ctrl+C) ou clique no botão "Copiar". A formatação será mantida ao colar no Word.'
+      descricao='Selecione o texto abaixo e copie (Ctrl+C) ou clique no botão "Copiar". É copiado apenas o texto puro, sem formatação, tabela ou cor de fundo.'
       aoFechar={aoFechar}
       largura="max-w-2xl"
       rodape={
@@ -196,6 +223,7 @@ export default function ModalDocumentoItem({
         ref={areaRef}
         contentEditable
         suppressContentEditableWarning
+        onCopy={aoCopiar}
         className="rounded-md border border-border bg-background p-5 font-sans text-sm leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
       >
         {linhas.map((linha) => (

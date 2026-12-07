@@ -268,7 +268,7 @@ export default function ModalDocumentoItem({
     selecao?.addRange(intervalo);
 
     const gravarArea = (evento: Event) => {
-      const area = (evento as ClipboardEvent).clipboardData;
+      const area = (evento as unknown as ClipboardEvent).clipboardData;
       if (!area) return;
       evento.preventDefault();
       area.setData("text/html", html);

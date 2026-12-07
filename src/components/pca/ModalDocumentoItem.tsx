@@ -199,15 +199,18 @@ export default function ModalDocumentoItem({
       .join("");
 
     if (tag === "P" || tag === "DIV") {
-      return `<p style="margin:0;">${filhos}</p>`;
+      return `<p style="margin:0;background-color:transparent;">${filhos}</p>`;
     }
     return filhos;
   }
 
-  /** Envolve o conteúdo com a fonte e o tamanho exibidos na tela. */
+  /**
+   * Envolve o conteúdo com a fonte e o tamanho exibidos na tela e declara
+   * o fundo como transparente, para o destino não herdar nenhuma cor.
+   */
   function envolverComFonte(conteudo: string): string {
     const { familia, tamanho } = obterEstiloFonte();
-    return `<div style="font-family:'${escaparHtml(familia)}';font-size:${escaparHtml(tamanho)};">${conteudo}</div>`;
+    return `<div style="font-family:'${escaparHtml(familia)}';font-size:${escaparHtml(tamanho)};background-color:transparent;">${conteudo}</div>`;
   }
 
   /** HTML enxuto do documento inteiro. */
@@ -238,9 +241,14 @@ export default function ModalDocumentoItem({
    * Copia o HTML enxuto com o comando clássico do navegador, a partir de um
    * bloco temporário fora da tela. Usado quando a API moderna de área de
    * transferência é bloqueada (permissão negada, contexto sem HTTPS ou
-   * iframe restrito). Retorna true quando o comando foi aceito.
+   * iframe restrito).
+   *
+   * O evento "copy" é interceptado para gravar exatamente o HTML enxuto:
+   * sem isso o navegador serializa a seleção com os estilos calculados da
+   * página e o fundo colorido do bloco vai junto. Retorna true quando o
+   * comando foi aceito.
    */
-  function copiarHtmlComComando(html: string): boolean {
+  function copiarHtmlComComando(html: string, texto: string): boolean {
     const bloco = document.createElement("div");
     bloco.innerHTML = html;
     bloco.setAttribute("contenteditable", "true");
@@ -250,6 +258,7 @@ export default function ModalDocumentoItem({
     bloco.style.left = "0";
     bloco.style.opacity = "0";
     bloco.style.pointerEvents = "none";
+    bloco.style.backgroundColor = "transparent";
     document.body.appendChild(bloco);
 
     const selecao = window.getSelection();
@@ -258,6 +267,15 @@ export default function ModalDocumentoItem({
     selecao?.removeAllRanges();
     selecao?.addRange(intervalo);
 
+    const gravarArea = (evento: Event) => {
+      const area = (evento as ClipboardEvent).clipboardData;
+      if (!area) return;
+      evento.preventDefault();
+      area.setData("text/html", html);
+      area.setData("text/plain", texto);
+    };
+    document.addEventListener("copy", gravarArea, true);
+
     let copiou = false;
     try {
       copiou = document.execCommand("copy");
@@ -265,6 +283,7 @@ export default function ModalDocumentoItem({
       copiou = false;
     }
 
+    document.removeEventListener("copy", gravarArea, true);
     selecao?.removeAllRanges();
     document.body.removeChild(bloco);
     return copiou;
@@ -322,7 +341,7 @@ export default function ModalDocumentoItem({
     }
 
     // 2) Comando clássico, também com o HTML enxuto.
-    if (!copiou) copiou = copiarHtmlComComando(html);
+    if (!copiou) copiou = copiarHtmlComComando(html, texto);
 
     // 3) Último recurso: somente texto puro.
     if (!copiou) {

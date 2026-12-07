@@ -1086,7 +1086,7 @@ export default function PCAItens() {
                           className="shrink-0 font-mono"
                           title="Soma dos valores dos itens específicos deste item geral"
                         >
-                          Específicos: {formatarMoedaPCA(somaEspecificos)}
+                          Total dos Itens: {formatarMoedaPCA(somaEspecificos)}
                         </Badge>
                       )}
                       {podeEditar && (

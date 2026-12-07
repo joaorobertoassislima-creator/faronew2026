@@ -885,7 +885,7 @@ export default function PCAItens() {
                     soma + (classesPorEspecifico[esp.id] ?? []).length,
                   0,
                 );
-                const aberto = expandidos[geral.id] ?? true;
+                const aberto = expandidos[geral.id] ?? false;
                 return (
                   <div
                     key={geral.id}

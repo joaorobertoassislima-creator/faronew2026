@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   ChevronLeft,
@@ -69,6 +70,7 @@ interface FormularioItemContrato {
   codigo: string;
   descricao: string;
   contrato_id: string | null;
+  valor: string;
 }
 
 interface FormularioClasse {
@@ -92,6 +94,27 @@ function mascaraValor(texto: string): string {
   const centavos = digitos.length > 2 ? digitos.slice(-2) : "";
   const inteiroFormatado = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return centavos ? `${inteiroFormatado},${centavos}` : inteiroFormatado;
+}
+
+/** Converte o texto do campo de valor (1.234,56) em número; vazio vira null. */
+function converterValor(texto: string): number | null {
+  const limpo = texto.replace(/[^\d,]/g, "");
+  if (!limpo) return null;
+  const numero = Number(limpo.replace(",", "."));
+  return Number.isFinite(numero) ? numero : null;
+}
+
+/** Valor numérico para o campo do formulário (1.234,56); vazio quando não há. */
+function formatarValorCampo(
+  valor: number | string | null | undefined,
+): string {
+  if (valor === null || valor === undefined || valor === "") return "";
+  const numero = Number(valor);
+  if (!Number.isFinite(numero)) return "";
+  return numero.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 /** Próximo código de item geral no formato X.00.00. */
@@ -165,6 +188,7 @@ const ITEM_CONTRATO_VAZIO: FormularioItemContrato = {
   codigo: "",
   descricao: "",
   contrato_id: null,
+  valor: "",
 };
 const CLASSE_VAZIA: FormularioClasse = {
   id: null,
@@ -307,6 +331,29 @@ export default function PCAItens() {
     }
     return mapa;
   }, [itensContrato]);
+
+  /**
+   * Soma dos valores dos itens código contrato de cada classe/grupo. É apenas
+   * conferência: não entra no valor total do catálogo. Itens sem valor
+   * preenchido contam como zero e não iniciam a comparação.
+   */
+  const somasPorClasse = useMemo(() => {
+    const mapa: Record<string, { soma: number; preenchidos: number }> = {};
+    for (const [classeId, itens] of Object.entries(itensContratoPorClasse)) {
+      let soma = 0;
+      let preenchidos = 0;
+      for (const item of itens) {
+        if (item.valor === null || item.valor === undefined || item.valor === "")
+          continue;
+        const numero = Number(item.valor);
+        if (!Number.isFinite(numero)) continue;
+        soma += numero;
+        preenchidos += 1;
+      }
+      mapa[classeId] = { soma, preenchidos };
+    }
+    return mapa;
+  }, [itensContratoPorClasse]);
 
   const contratosPorId = useMemo(() => {
     const mapa: Record<string, Contrato> = {};
@@ -507,6 +554,7 @@ export default function PCAItens() {
             codigo: item.codigo,
             descricao: item.descricao,
             contrato_id: item.contrato_id,
+            valor: formatarValorCampo(item.valor),
           }
         : {
             ...ITEM_CONTRATO_VAZIO,
@@ -706,12 +754,21 @@ export default function PCAItens() {
         setSalvando(false);
         return;
       }
+      const valorItem = converterValor(dados.valor);
+      if (dados.valor.trim() && valorItem === null)
+        erro = erro ?? "Informe um valor válido para o item código contrato.";
+      if (erro) {
+        setErroFormulario(erro);
+        setSalvando(false);
+        return;
+      }
       const payload = {
         catalogo_id: catalogoId,
         classe_id: dados.classe_id,
         codigo: dados.codigo.trim(),
         descricao: dados.descricao.trim(),
         contrato_id: dados.contrato_id,
+        valor: valorItem,
         atualizado_em: new Date().toISOString(),
       };
       const resultado = dados.id
@@ -1163,7 +1220,20 @@ export default function PCAItens() {
                                           : "Nenhuma classe/grupo neste nível."}
                                       </p>
                                     ) : (
-                                      classesDoEspecifico.map((classe) => (
+                                      classesDoEspecifico.map((classe) => {
+                                        const resumoItens =
+                                          somasPorClasse[classe.id];
+                                        const itensComValor =
+                                          resumoItens?.preenchidos ?? 0;
+                                        const somaItens = resumoItens?.soma ?? 0;
+                                        const valorClasse = Number(
+                                          classe.valor ?? 0,
+                                        );
+                                        const divergente =
+                                          itensComValor > 0 &&
+                                          Math.abs(somaItens - valorClasse) >
+                                            0.005;
+                                        return (
                                         <div
                                           key={classe.id}
                                           className="rounded-md border border-emerald-200 border-l-4 border-l-emerald-600 bg-gradient-to-r from-emerald-50 to-white"
@@ -1190,12 +1260,40 @@ export default function PCAItens() {
                                               {classe.unidade_medida ?? ""}
                                             </p>
                                           </div>
-                                          <Badge
-                                            variant="outline"
-                                            className="shrink-0 font-mono"
-                                          >
-                                            {formatarMoedaPCA(classe.valor)}
-                                          </Badge>
+                                          <div className="flex shrink-0 flex-col items-end gap-1">
+                                            <Badge
+                                              variant="outline"
+                                              className={
+                                                divergente
+                                                  ? "font-mono ring-1 ring-amber-400"
+                                                  : "font-mono"
+                                              }
+                                              title="Valor cadastrado na classe/grupo (entra no valor total do catálogo)"
+                                            >
+                                              {formatarMoedaPCA(classe.valor)}
+                                            </Badge>
+                                            {itensComValor > 0 && (
+                                              <Badge
+                                                variant={
+                                                  divergente
+                                                    ? "warning"
+                                                    : "outline"
+                                                }
+                                                className="gap-1 font-mono"
+                                                title={
+                                                  divergente
+                                                    ? `A soma dos itens código contrato (${formatarMoedaPCA(somaItens)}) diverge do valor cadastrado na classe/grupo (${formatarMoedaPCA(valorClasse)}). Esta soma não entra no valor total.`
+                                                    : "Soma dos valores dos itens código contrato. Não entra no valor total do catálogo."
+                                                }
+                                              >
+                                                {divergente && (
+                                                  <AlertTriangle className="h-3.5 w-3.5" />
+                                                )}
+                                                Itens:{" "}
+                                                {formatarMoedaPCA(somaItens)}
+                                              </Badge>
+                                            )}
+                                          </div>
                                           {podeEditar && (
                                             <div className="flex items-center gap-1">
                                               <Button
@@ -1286,6 +1384,19 @@ export default function PCAItens() {
                                                             : "não vinculado"}
                                                         </p>
                                                       </div>
+                                                      <Badge
+                                                        variant="outline"
+                                                        className="shrink-0 font-mono"
+                                                        title="Valor do item código contrato (não entra no valor total do catálogo)"
+                                                      >
+                                                        {item.valor === null ||
+                                                        item.valor === undefined ||
+                                                        item.valor === ""
+                                                          ? "—"
+                                                          : formatarMoedaPCA(
+                                                              item.valor,
+                                                            )}
+                                                      </Badge>
                                                       {podeEditar && (
                                                         <Button
                                                           variant="outline"
@@ -1353,7 +1464,8 @@ export default function PCAItens() {
                                             </div>
                                           )}
                                         </div>
-                                      ))
+                                        );
+                                      })}
                                     )}
                                   </div>
                                 )}
@@ -1743,6 +1855,29 @@ export default function PCAItens() {
                   }
                   placeholder="Ex.: Item 001 - Fornecedor do contrato"
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="itemcontrato_valor">Valor</Label>
+                <Input
+                  id="itemcontrato_valor"
+                  inputMode="decimal"
+                  value={dialogo.dados.valor}
+                  onChange={(evento) =>
+                    setDialogo({
+                      tipo: "itemContrato",
+                      dados: {
+                        ...dialogo.dados,
+                        valor: mascaraValor(evento.target.value),
+                      },
+                    })
+                  }
+                  placeholder="0,00"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Opcional. A soma dos itens aparece ao lado do valor da
+                  classe/grupo para conferência e não entra no valor total do
+                  catálogo.
+                </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="itemcontrato_contrato">Contrato vinculado</Label>

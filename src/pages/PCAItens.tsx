@@ -1412,9 +1412,17 @@ export default function PCAItens() {
                                                         </p>
                                                         <p className="text-xs text-muted-foreground">
                                                           Contrato:{" "}
-                                                          {contratoVinculado
-                                                            ? `${contratoVinculado.numero} · ${contratoVinculado.objeto}`
-                                                            : "não vinculado"}
+                                                          {contratoVinculado ? (
+                                                            <Link
+                                                              to={`/contratos/${contratoVinculado.id}`}
+                                                              title="Abrir o contrato"
+                                                              className="underline underline-offset-2 hover:text-primary"
+                                                            >
+                                                              {`${contratoVinculado.numero} · ${contratoVinculado.objeto}`}
+                                                            </Link>
+                                                          ) : (
+                                                            "não vinculado"
+                                                          )}
                                                         </p>
                                                       </div>
                                                       <Badge

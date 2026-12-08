@@ -112,6 +112,14 @@ export default function Login() {
 
           <Card className="shadow-sm">
             <CardContent className="p-6 sm:p-8">
+              <div className="mb-6 flex justify-center">
+                <img
+                  src="/logo-secretaria.png"
+                  alt="Secretaria de Planejamento e Finanças - Gerência de Gestão Tributária"
+                  className="h-24 w-auto object-contain"
+                />
+              </div>
+
               {modo === "login" ? (
                 <>
                   <h2 className="text-xl font-semibold">Acessar sistema</h2>

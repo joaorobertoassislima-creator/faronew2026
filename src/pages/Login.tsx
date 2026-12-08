@@ -61,13 +61,13 @@ export default function Login() {
       {/* Painel institucional */}
       <section className="hidden flex-col justify-between bg-primary p-10 text-primary-foreground lg:flex">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary-foreground/15">
-            <Package className="h-6 w-6" />
+          <span className="flex h-11 items-center justify-center rounded-lg bg-white/95 px-2">
+            <img src="/faro-logo.png" alt="FARO" className="h-8 w-auto object-contain" />
           </span>
           <div className="leading-tight">
-            <p className="text-lg font-semibold">SisPatri</p>
+            <p className="text-lg font-semibold">FARO</p>
             <p className="text-sm text-primary-foreground/80">
-              Controle de Estoque e Compras
+              Ferramenta de Apoio à Rotina e Operação
             </p>
           </div>
         </div>

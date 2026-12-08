@@ -61,8 +61,8 @@ export default function Login() {
       {/* Painel institucional */}
       <section className="hidden flex-col justify-between bg-primary p-10 text-primary-foreground lg:flex">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 items-center justify-center rounded-lg bg-white/95 px-2">
-            <img src="/faro-logo.png" alt="FARO" className="h-8 w-auto object-contain" />
+          <span className="flex h-20 items-center justify-center rounded-xl bg-white px-4 py-3 shadow-lg shadow-black/20">
+            <img src="/faro-logo.png" alt="FARO" className="h-14 w-auto object-contain" />
           </span>
           <div className="leading-tight">
             <p className="text-lg font-semibold">FARO</p>

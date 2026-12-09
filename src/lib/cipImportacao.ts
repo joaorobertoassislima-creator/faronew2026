@@ -22,21 +22,62 @@ export type PapelColuna =
   | "contrato"
   | "valor"
   | "vencimento"
+  | "lancamento"
+  | "parcela"
   | "situacao"
   | "nota"
-  | "descricao";
+  | "descricao"
+  | "exercicio"
+  | "periodo"
+  | "instalacao"
+  | "classe"
+  | "classe2"
+  | "endereco"
+  | "bairro";
 
 /** Opções de papel oferecidas na tela de mapeamento. */
 export const OPCOES_PAPEL: { valor: PapelColuna; rotulo: string }[] = [
   { valor: "nenhum", rotulo: "Sem papel" },
-  { valor: "fornecedor", rotulo: "Fornecedor" },
-  { valor: "cnpj", rotulo: "CNPJ/CPF" },
-  { valor: "contrato", rotulo: "Contrato" },
+  { valor: "fornecedor", rotulo: "Fornecedor / cliente" },
+  { valor: "cnpj", rotulo: "CNPJ/CPF do cliente" },
+  { valor: "contrato", rotulo: "Conta do contrato" },
   { valor: "valor", rotulo: "Valor" },
-  { valor: "vencimento", rotulo: "Vencimento" },
-  { valor: "situacao", rotulo: "Situação" },
-  { valor: "nota", rotulo: "Nota fiscal" },
+  { valor: "vencimento", rotulo: "Data de vencimento" },
+  { valor: "lancamento", rotulo: "Data de lançamento" },
+  { valor: "parcela", rotulo: "Parcela negociável" },
+  { valor: "nota", rotulo: "Referência / nota" },
   { valor: "descricao", rotulo: "Descrição" },
+  { valor: "situacao", rotulo: "Situação" },
+  { valor: "exercicio", rotulo: "Exercício" },
+  { valor: "periodo", rotulo: "Período de faturamento" },
+  { valor: "instalacao", rotulo: "Instalação" },
+  { valor: "classe", rotulo: "Classe" },
+  { valor: "classe2", rotulo: "Classe 2" },
+  { valor: "endereco", rotulo: "Endereço" },
+  { valor: "bairro", rotulo: "Bairro" },
+];
+
+/**
+ * Campos do arquivo de inadimplência da CIP, na ordem em que aparecem no
+ * layout oficial. Servem para reconhecer automaticamente o papel de cada
+ * coluna e para avisar quando algum campo esperado não veio no arquivo.
+ */
+export const CAMPOS_CIP: { campo: string; papel: PapelColuna; rotulo: string }[] = [
+  { campo: "ParcNeg.", papel: "parcela", rotulo: "Parcela negociável" },
+  { campo: "Referência", papel: "nota", rotulo: "Referência do documento" },
+  { campo: "Instalação", papel: "instalacao", rotulo: "Instalação" },
+  { campo: "Classe", papel: "classe", rotulo: "Classe" },
+  { campo: "Classe2", papel: "classe2", rotulo: "Classe 2" },
+  { campo: "Cta.contr.", papel: "contrato", rotulo: "Conta do contrato" },
+  { campo: "Cliente3", papel: "fornecedor", rotulo: "Cliente (fornecedor)" },
+  { campo: "Doc.Cliente", papel: "cnpj", rotulo: "Documento do cliente" },
+  { campo: "Endereco", papel: "endereco", rotulo: "Endereço" },
+  { campo: "Bairro", papel: "bairro", rotulo: "Bairro" },
+  { campo: "Valor Original", papel: "valor", rotulo: "Valor original" },
+  { campo: "Dt.Lcto", papel: "lancamento", rotulo: "Data de lançamento" },
+  { campo: "Dt.Vcto", papel: "vencimento", rotulo: "Data de vencimento" },
+  { campo: "Exercicio", papel: "exercicio", rotulo: "Exercício" },
+  { campo: "PeriodoFat", papel: "periodo", rotulo: "Período de faturamento" },
 ];
 
 export interface ColunaCip {
@@ -155,10 +196,24 @@ const REGRAS_PAPEL: { papel: PapelColuna; termos: string[] }[] = [
   { papel: "fornecedor", termos: ["fornecedor", "credor", "razaosocial", "razao", "prestador", "nome"] },
 ];
 
+/**
+ * Reconhece o papel de uma coluna pelo nome oficial do campo da CIP.
+ * Retorna "nenhum" quando o cabeçalho não corresponde a nenhum campo conhecido.
+ */
+export function mapearCampoOficial(rotulo: string): PapelColuna {
+  const normalizado = normalizarChave(rotulo);
+  if (!normalizado) return "nenhum";
+  const oficial = CAMPOS_CIP.find((campo) => normalizarChave(campo.campo) === normalizado);
+  return oficial ? oficial.papel : "nenhum";
+}
+
 /** Descobre o papel semântico de uma coluna pelo nome do cabeçalho. */
 export function detectarPapel(rotulo: string, tipo: TipoColuna): PapelColuna {
   const normalizado = normalizarChave(rotulo);
   if (!normalizado) return "nenhum";
+
+  const oficial = mapearCampoOficial(rotulo);
+  if (oficial !== "nenhum") return oficial;
   for (const regra of REGRAS_PAPEL) {
     if (regra.termos.some((termo) => normalizado === termo || normalizado.includes(termo))) {
       if (regra.papel === "valor" && tipo === "data") continue;
@@ -212,6 +267,18 @@ export function analisarArquivoCip(texto: string): AnaliseCip {
   if (divergentes > 0) {
     avisos.push(
       `${divergentes} linha(s) têm quantidade de colunas diferente do cabeçalho e foram ajustadas.`,
+    );
+  }
+
+  const camposEncontrados = new Set(
+    cabecalhoBruto.map((celula) => normalizarChave(celula.trim())),
+  );
+  const ausentes = CAMPOS_CIP.filter(
+    (campo) => !camposEncontrados.has(normalizarChave(campo.campo)),
+  ).map((campo) => campo.campo);
+  if (ausentes.length > 0) {
+    avisos.push(
+      `Campo(s) do layout da CIP não encontrado(s) no arquivo: ${ausentes.join(", ")}.`,
     );
   }
 
@@ -272,19 +339,44 @@ export function dataIso(valor: string): string | null {
   return null;
 }
 
-/** Gera um CSV de exemplo com os campos esperados pelo módulo. */
+/** Gera um CSV de exemplo com os campos do layout oficial da CIP. */
 export function gerarModeloCip(): string {
-  const cabecalho = [
-    "fornecedor",
-    "cnpj",
-    "contrato",
-    "valor",
-    "vencimento",
-    "situacao",
-  ];
+  const cabecalho = CAMPOS_CIP.map((campo) => campo.campo);
   const exemplos = [
-    ["Construtora Exemplo Ltda", "12.345.678/0001-90", "205/2019", "87090,00", "10/03/2025", "Em aberto"],
-    ["Materiales Beta S/A", "98.765.432/0001-10", "118/2024", "15400,50", "02/02/2025", "Vencido"],
+    [
+      "1",
+      "NF 12345",
+      "SECRETARIA",
+      "3",
+      "1",
+      "205/2019",
+      "Construtora Exemplo Ltda",
+      "12.345.678/0001-90",
+      "Av. das Palmeiras, 100",
+      "Centro",
+      "87090,00",
+      "01/02/2025",
+      "10/03/2025",
+      "2025",
+      "03/2025",
+    ],
+    [
+      "2",
+      "NF 67890",
+      "SECRETARIA",
+      "3",
+      "1",
+      "118/2024",
+      "Materiales Beta S/A",
+      "98.765.432/0001-10",
+      "Rua das Acácias, 45",
+      "Jardim Aurora",
+      "15400,50",
+      "15/01/2025",
+      "02/02/2025",
+      "2025",
+      "02/2025",
+    ],
   ];
   return [cabecalho.join(";"), ...exemplos.map((linha) => linha.join(";"))].join("\n");
 }

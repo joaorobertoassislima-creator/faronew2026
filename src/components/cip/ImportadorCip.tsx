@@ -16,8 +16,11 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import {
   analisarArquivoCip,
+  CAMPOS_CIP,
   decodificarCsv,
   gerarModeloCip,
+  mapearCampoOficial,
+  normalizarChave,
   OPCOES_PAPEL,
   salvarImportacaoCip,
   type AnaliseCip,
@@ -151,7 +154,9 @@ export default function ImportadorCip({ onImportado }: ImportadorCipProps) {
           Importar arquivo CSV
         </CardTitle>
         <CardDescription>
-          A primeira linha do arquivo traz os campos e as linhas seguintes são os dados.
+          A primeira linha do arquivo traz os campos e as linhas seguintes são os dados. O layout
+          oficial da CIP (ParcNeg., Referência, Cta.contr., Cliente3, Valor Original, Dt.Vcto...)
+          é reconhecido automaticamente.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -239,6 +244,35 @@ export default function ImportadorCip({ onImportado }: ImportadorCipProps) {
                 O papel de cada campo foi sugerido pelo nome da coluna; ajuste se necessário.
               </p>
             </div>
+
+            <div className="rounded-md border border-border bg-muted/20 p-3">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Layout oficial da CIP
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {CAMPOS_CIP.map((campo) => {
+                  const presente = cabecalhos.some(
+                    (coluna) => normalizarChave(coluna.rotulo) === normalizarChave(campo.campo),
+                  );
+                  return (
+                    <span
+                      key={campo.campo}
+                      title={campo.rotulo}
+                      className={`rounded-full border px-2 py-0.5 text-xs ${
+                        presente
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                          : "border-dashed border-border bg-background text-muted-foreground"
+                      }`}
+                    >
+                      {presente ? "✓" : "•"} {campo.campo}
+                    </span>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Campos com ✓ foram encontrados no arquivo; os demais não vieram na importação.
+              </p>
+            </div>
             <div className="overflow-x-auto rounded-md border border-border">
               <table className="w-full text-left text-sm">
                 <thead className="bg-muted/50">
@@ -251,7 +285,14 @@ export default function ImportadorCip({ onImportado }: ImportadorCipProps) {
                 <tbody>
                   {cabecalhos.map((coluna) => (
                     <tr key={coluna.chave} className="border-t border-border">
-                      <td className="px-3 py-2 font-medium">{coluna.rotulo}</td>
+                      <td className="px-3 py-2 font-medium">
+                        {coluna.rotulo}
+                        {mapearCampoOficial(coluna.rotulo) !== "nenhum" && (
+                          <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-normal text-primary">
+                            oficial
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-muted-foreground">
                         {ROTULOS_TIPO[coluna.tipo] ?? coluna.tipo}
                       </td>

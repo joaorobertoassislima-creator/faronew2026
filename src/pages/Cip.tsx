@@ -37,6 +37,174 @@ function situacaoQuitada(valor: string): boolean {
 }
 
 /**
+ * Caixinha de filtro por coluna, no mesmo esquema do painel do almoxarifado:
+ * ícone de funil que abre um balão com o campo "Contém:".
+ */
+function FiltroColuna({
+  ativo,
+  onAplicar,
+  onLimpar,
+}: {
+  ativo: boolean;
+  onAplicar: (valor: string) => void;
+  onLimpar: () => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [texto, setTexto] = useState("");
+
+  function aplicar() {
+    onAplicar(texto.trim());
+    setAberto(false);
+  }
+
+  function limpar() {
+    setTexto("");
+    onLimpar();
+    setAberto(false);
+  }
+
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        aria-label="Filtrar coluna"
+        onClick={(evento) => {
+          evento.stopPropagation();
+          setAberto((valor) => !valor);
+        }}
+        className={`ml-1 transition-colors ${
+          ativo ? "text-primary" : "text-muted-foreground hover:text-primary"
+        }`}
+      >
+        <Filter className="h-3.5 w-3.5" />
+      </button>
+      {aberto && (
+        <span
+          onClick={(evento) => evento.stopPropagation()}
+          className="absolute left-0 top-full z-30 mt-1 w-56 cursor-default rounded-md border border-border bg-card p-3 text-left shadow-lg"
+        >
+          <span className="block text-xs font-semibold text-foreground">Filtrar</span>
+          <label className="mt-2 block text-xs text-muted-foreground">Contém:</label>
+          <Input
+            autoFocus
+            value={texto}
+            onChange={(evento) => setTexto(evento.target.value)}
+            onKeyDown={(evento) => {
+              if (evento.key === "Enter") aplicar();
+            }}
+            className="mt-1 h-8 text-xs"
+          />
+          <span className="mt-3 flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={limpar}
+            >
+              Limpar
+            </Button>
+            <Button type="button" size="sm" className="h-7 px-2 text-xs" onClick={aplicar}>
+              Aplicar
+            </Button>
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Balão de filtro por faixa de valores (mínimo e máximo). */
+function FiltroNumero({
+  ativo,
+  minimo,
+  maximo,
+  onAplicar,
+  onLimpar,
+}: {
+  ativo: boolean;
+  minimo: string;
+  maximo: string;
+  onAplicar: (minimo: string, maximo: string) => void;
+  onLimpar: () => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [min, setMin] = useState(minimo);
+  const [max, setMax] = useState(maximo);
+
+  function aplicar() {
+    onAplicar(min.trim(), max.trim());
+    setAberto(false);
+  }
+
+  function limpar() {
+    setMin("");
+    setMax("");
+    onLimpar();
+    setAberto(false);
+  }
+
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        aria-label="Filtrar coluna"
+        onClick={(evento) => {
+          evento.stopPropagation();
+          setAberto((valor) => !valor);
+        }}
+        className={`ml-1 transition-colors ${
+          ativo ? "text-primary" : "text-muted-foreground hover:text-primary"
+        }`}
+      >
+        <Filter className="h-3.5 w-3.5" />
+      </button>
+      {aberto && (
+        <span
+          onClick={(evento) => evento.stopPropagation()}
+          className="absolute left-0 top-full z-30 mt-1 w-56 cursor-default rounded-md border border-border bg-card p-3 text-left shadow-lg"
+        >
+          <span className="block text-xs font-semibold text-foreground">Filtrar</span>
+          <label className="mt-2 block text-xs text-muted-foreground">Mínimo:</label>
+          <Input
+            autoFocus
+            value={min}
+            onChange={(evento) => setMin(evento.target.value)}
+            onKeyDown={(evento) => {
+              if (evento.key === "Enter") aplicar();
+            }}
+            className="mt-1 h-8 text-xs"
+          />
+          <label className="mt-2 block text-xs text-muted-foreground">Máximo:</label>
+          <Input
+            value={max}
+            onChange={(evento) => setMax(evento.target.value)}
+            onKeyDown={(evento) => {
+              if (evento.key === "Enter") aplicar();
+            }}
+            className="mt-1 h-8 text-xs"
+          />
+          <span className="mt-3 flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={limpar}
+            >
+              Limpar
+            </Button>
+            <Button type="button" size="sm" className="h-7 px-2 text-xs" onClick={aplicar}>
+              Aplicar
+            </Button>
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * CIP - Inadimplência
  *
  * Os registros chegam por importação de CSV: o arquivo é lido de forma
@@ -53,9 +221,12 @@ export default function Cip() {
   const [registros, setRegistros] = useState<Record<string, string>[]>([]);
   const [carregandoRegistros, setCarregandoRegistros] = useState(false);
 
-  const [termo, setTermo] = useState("");
   const [periodo, setPeriodo] = useState("todos");
   const [situacao, setSituacao] = useState("todos");
+  const [filtroCliente, setFiltroCliente] = useState("");
+  const [filtroDocumento, setFiltroDocumento] = useState("");
+  const [filtroRegistros, setFiltroRegistros] = useState({ minimo: "", maximo: "" });
+  const [filtroTotal, setFiltroTotal] = useState({ minimo: "", maximo: "" });
   const [grupoAberto, setGrupoAberto] = useState<GrupoCip | null>(null);
 
   const carregar = useCallback(async () => {
@@ -145,23 +316,10 @@ export default function Cip() {
   );
 
   const filtrados = useMemo(() => {
-    const busca = termo.trim().toLowerCase();
     const limite =
       periodo === "todos" ? null : new Date(Date.now() - Number(periodo) * 86400000);
 
     return registros.filter((registro) => {
-      if (busca) {
-        const alvo = [
-          colunaFornecedor ? registro[colunaFornecedor.chave] : "",
-          colunaDocumento ? registro[colunaDocumento.chave] : "",
-          colunaContrato ? registro[colunaContrato.chave] : "",
-          ...Object.values(registro),
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!alvo.includes(busca)) return false;
-      }
-
       if (limite && colunaVencimento) {
         const vencimento = dataIso(registro[colunaVencimento.chave] ?? "");
         if (!vencimento) return false;
@@ -177,17 +335,7 @@ export default function Cip() {
 
       return true;
     });
-  }, [
-    registros,
-    termo,
-    periodo,
-    situacao,
-    colunaVencimento,
-    colunaFornecedor,
-    colunaDocumento,
-    colunaContrato,
-    situacaoRegistro,
-  ]);
+  }, [registros, periodo, situacao, colunaVencimento, situacaoRegistro]);
 
   /**
    * Categorização inteligente: os registros são agrupados pelo documento do
@@ -204,25 +352,99 @@ export default function Cip() {
     [cabecalhos, filtrados, colunaValor, colunaFornecedor, colunaDocumento, colunaContrato],
   );
 
+  /**
+   * Filtros por coluna da tabela de clientes: o nome e o documento usam
+   * busca "contém" e os campos numéricos aceitam mínimo e máximo.
+   */
+  const gruposFiltrados = useMemo(() => {
+    const nome = filtroCliente.trim().toLowerCase();
+    const documento = filtroDocumento.trim().toLowerCase();
+    const registrosMin = filtroRegistros.minimo.trim() ? Number(filtroRegistros.minimo) : null;
+    const registrosMax = filtroRegistros.maximo.trim() ? Number(filtroRegistros.maximo) : null;
+    const totalMin = filtroTotal.minimo.trim() ? Number(filtroTotal.minimo) : null;
+    const totalMax = filtroTotal.maximo.trim() ? Number(filtroTotal.maximo) : null;
+
+    return grupos.filter((grupo) => {
+      if (nome && !grupo.nome.toLowerCase().includes(nome)) return false;
+      if (
+        documento &&
+        !grupo.documentoFormatado.toLowerCase().includes(documento) &&
+        !grupo.documento.toLowerCase().includes(documento)
+      ) {
+        return false;
+      }
+      if (registrosMin !== null && !Number.isNaN(registrosMin) && grupo.quantidade < registrosMin) {
+        return false;
+      }
+      if (registrosMax !== null && !Number.isNaN(registrosMax) && grupo.quantidade > registrosMax) {
+        return false;
+      }
+      if (totalMin !== null && !Number.isNaN(totalMin) && grupo.total < totalMin) return false;
+      if (totalMax !== null && !Number.isNaN(totalMax) && grupo.total > totalMax) return false;
+      return true;
+    });
+  }, [grupos, filtroCliente, filtroDocumento, filtroRegistros, filtroTotal]);
+
   const indicadores = useMemo(() => {
     let total = 0;
     let emAberto = 0;
     let inadimplentes = 0;
 
-    for (const registro of filtrados) {
-      const valor = colunaValor ? valorNumerico(registro[colunaValor.chave] ?? "") ?? 0 : 0;
-      total += valor;
+    for (const grupo of gruposFiltrados) {
+      for (const item of grupo.registros) {
+        const registro = item.registro;
+        const valor = colunaValor ? valorNumerico(registro[colunaValor.chave] ?? "") ?? 0 : 0;
+        total += valor;
 
-      const situacaoAtual = situacaoRegistro(registro);
-      if (situacaoAtual !== "quitado") {
-        inadimplentes += 1;
-        emAberto += valor;
+        const situacaoAtual = situacaoRegistro(registro);
+        if (situacaoAtual !== "quitado") {
+          inadimplentes += 1;
+          emAberto += valor;
+        }
       }
     }
 
     const indice = total > 0 ? (emAberto / total) * 100 : 0;
     return { total, emAberto, inadimplentes, indice };
-  }, [filtrados, colunaValor, situacaoRegistro]);
+  }, [gruposFiltrados, colunaValor, situacaoRegistro]);
+
+  const registrosFiltrados = useMemo(
+    () => gruposFiltrados.reduce((soma, grupo) => soma + grupo.quantidade, 0),
+    [gruposFiltrados],
+  );
+
+  /** Resumo dos filtros aplicados, exibido como etiquetas no topo da tabela. */
+  const filtrosAtivos = useMemo(() => {
+    const lista: { rotulo: string; valor: string }[] = [];
+
+    if (filtroCliente.trim()) lista.push({ rotulo: "Cliente", valor: filtroCliente.trim() });
+    if (filtroDocumento.trim()) lista.push({ rotulo: "Documento", valor: filtroDocumento.trim() });
+    if (filtroRegistros.minimo.trim() || filtroRegistros.maximo.trim()) {
+      lista.push({
+        rotulo: "Registros",
+        valor: `${filtroRegistros.minimo.trim() || "0"} a ${filtroRegistros.maximo.trim() || "∞"}`,
+      });
+    }
+    if (filtroTotal.minimo.trim() || filtroTotal.maximo.trim()) {
+      lista.push({
+        rotulo: "Total",
+        valor: `${filtroTotal.minimo.trim() || "0"} a ${filtroTotal.maximo.trim() || "∞"}`,
+      });
+    }
+    if (periodo !== "todos") lista.push({ rotulo: "Período", valor: `${periodo} dias` });
+    if (situacao !== "todos") lista.push({ rotulo: "Situação", valor: situacao });
+
+    return lista;
+  }, [filtroCliente, filtroDocumento, filtroRegistros, filtroTotal, periodo, situacao]);
+
+  const limparFiltros = useCallback(() => {
+    setFiltroCliente("");
+    setFiltroDocumento("");
+    setFiltroRegistros({ minimo: "", maximo: "" });
+    setFiltroTotal({ minimo: "", maximo: "" });
+    setPeriodo("todos");
+    setSituacao("todos");
+  }, []);
 
   const excluir = useCallback(
     async (id: string) => {
@@ -286,58 +508,6 @@ export default function Cip() {
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Filter className="h-4 w-4" />
-            Filtros da consulta
-          </CardTitle>
-          <CardDescription>
-            Informe o fornecedor, o contrato ou o período para localizar os registros.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
-            <Label htmlFor="cip-busca">Fornecedor, CNPJ ou contrato</Label>
-            <Input
-              id="cip-busca"
-              value={termo}
-              onChange={(evento) => setTermo(evento.target.value)}
-              placeholder="Buscar..."
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="cip-periodo">Período</Label>
-            <Select
-              id="cip-periodo"
-              value={periodo}
-              onChange={(evento) => setPeriodo(evento.target.value)}
-            >
-              <option value="todos">Todo o período</option>
-              <option value="30">Últimos 30 dias</option>
-              <option value="90">Últimos 90 dias</option>
-              <option value="180">Últimos 6 meses</option>
-              <option value="365">Últimos 12 meses</option>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="cip-situacao">Situação</Label>
-            <Select
-              id="cip-situacao"
-              value={situacao}
-              onChange={(evento) => setSituacao(evento.target.value)}
-            >
-              <option value="todos">Todas as situações</option>
-              <option value="aberto">Em aberto</option>
-              <option value="vencido">Vencido</option>
-              <option value="quitado">Quitado</option>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
-
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="flex items-center gap-3 p-5">
@@ -393,9 +563,57 @@ export default function Cip() {
           <CardTitle className="text-base">Clientes inadimplentes</CardTitle>
           <CardDescription>
             {selecionada
-              ? `Registros de ${selecionada.nome_arquivo}, categorizados pelo documento do cliente (Doc.Cliente) com a soma dos valores.`
+              ? `Registros de ${selecionada.nome_arquivo}, categorizados pelo documento do cliente (Doc.Cliente) com a soma dos valores. Use o funil nas colunas para filtrar.`
               : "Importe um arquivo CSV para listar as inadimplências."}
           </CardDescription>
+          <div className="flex flex-wrap items-end gap-2 pt-2">
+            <div className="space-y-1">
+              <Label htmlFor="cip-periodo" className="text-xs">
+                Período
+              </Label>
+              <Select
+                id="cip-periodo"
+                value={periodo}
+                onChange={(evento) => setPeriodo(evento.target.value)}
+                className="h-8 w-[170px] text-xs"
+              >
+                <option value="todos">Todo o período</option>
+                <option value="30">Últimos 30 dias</option>
+                <option value="90">Últimos 90 dias</option>
+                <option value="180">Últimos 6 meses</option>
+                <option value="365">Últimos 12 meses</option>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="cip-situacao" className="text-xs">
+                Situação
+              </Label>
+              <Select
+                id="cip-situacao"
+                value={situacao}
+                onChange={(evento) => setSituacao(evento.target.value)}
+                className="h-8 w-[170px] text-xs"
+              >
+                <option value="todos">Todas as situações</option>
+                <option value="aberto">Em aberto</option>
+                <option value="vencido">Vencido</option>
+                <option value="quitado">Quitado</option>
+              </Select>
+            </div>
+            {filtrosAtivos.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-xs text-muted-foreground">Filtros:</span>
+                {filtrosAtivos.map((filtro) => (
+                  <Badge key={filtro.rotulo} variant="outline">
+                    {filtro.rotulo}: {filtro.valor}
+                  </Badge>
+                ))}
+              </div>
+            )}
+            <Button type="button" variant="outline" size="sm" onClick={limparFiltros}>
+              Limpar filtros
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {carregandoRegistros ? (
@@ -415,30 +633,66 @@ export default function Cip() {
           ) : (
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <Badge variant="outline">{filtrados.length} de {registros.length} registro(s)</Badge>
-                <Badge variant="outline">{grupos.length} cliente(s)</Badge>
+                <Badge variant="outline">
+                  {registrosFiltrados} de {registros.length} registro(s)
+                </Badge>
+                <Badge variant="outline">
+                  {gruposFiltrados.length} de {grupos.length} cliente(s)
+                </Badge>
                 <span>Total carregado: {formatarMoeda(indicadores.total)}</span>
               </div>
               <div className="max-h-[480px] overflow-auto rounded-md border border-border">
                 <table className="w-full text-left text-sm">
                   <thead className="sticky top-0 bg-muted/50">
                     <tr>
-                      <th className="whitespace-nowrap px-3 py-2 font-medium">Cliente</th>
-                      <th className="whitespace-nowrap px-3 py-2 font-medium">Documento</th>
-                      <th className="whitespace-nowrap px-3 py-2 font-medium">Registros</th>
-                      <th className="whitespace-nowrap px-3 py-2 font-medium">Total</th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        Cliente
+                        <FiltroColuna
+                          ativo={filtroCliente !== ""}
+                          onAplicar={setFiltroCliente}
+                          onLimpar={() => setFiltroCliente("")}
+                        />
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        Documento
+                        <FiltroColuna
+                          ativo={filtroDocumento !== ""}
+                          onAplicar={setFiltroDocumento}
+                          onLimpar={() => setFiltroDocumento("")}
+                        />
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        Registros
+                        <FiltroNumero
+                          ativo={filtroRegistros.minimo !== "" || filtroRegistros.maximo !== ""}
+                          minimo={filtroRegistros.minimo}
+                          maximo={filtroRegistros.maximo}
+                          onAplicar={(minimo, maximo) => setFiltroRegistros({ minimo, maximo })}
+                          onLimpar={() => setFiltroRegistros({ minimo: "", maximo: "" })}
+                        />
+                      </th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        Total
+                        <FiltroNumero
+                          ativo={filtroTotal.minimo !== "" || filtroTotal.maximo !== ""}
+                          minimo={filtroTotal.minimo}
+                          maximo={filtroTotal.maximo}
+                          onAplicar={(minimo, maximo) => setFiltroTotal({ minimo, maximo })}
+                          onLimpar={() => setFiltroTotal({ minimo: "", maximo: "" })}
+                        />
+                      </th>
                       <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Análise</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {grupos.length === 0 ? (
+                    {gruposFiltrados.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
                           Nenhum cliente encontrado com os filtros aplicados.
                         </td>
                       </tr>
                     ) : (
-                      grupos.map((grupo) => (
+                      gruposFiltrados.map((grupo) => (
                         <tr key={grupo.chave} className="border-t border-border">
                           <td className="max-w-[280px] truncate px-3 py-2 font-medium">
                             {grupo.nome}

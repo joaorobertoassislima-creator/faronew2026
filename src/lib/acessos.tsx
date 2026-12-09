@@ -1,164 +1,245 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { supabase } from "@/lib/supabase";
-import { useAuth } from "@/lib/auth";
 
-export type NivelAcesso = "total" | "operacao" | "consulta" | "nenhum";
+/** Niveis de acesso por modulo, do mais restrito ao mais amplo. */
+export type NivelAcesso = "nenhum" | "consulta" | "operacao" | "total";
+export type NivelPermissao = NivelAcesso;
 
-/**
- * Evento disparado quando a matriz de permissoes muda no banco.
- * O provider escuta este evento e recarrega a matriz, para que o menu e as
- * telas reflitam a nova configuracao sem exigir novo login.
- */
-export const EVENTO_PERMISSOES_ATUALIZADAS = "faro:permissoes-atualizadas";
+export type Papel =
+  | "administrador"
+  | "agente_compras"
+  | "almoxarife"
+  | "gestor_aprovador"
+  | "servidor"
+  | "auditor";
 
-interface ModuloSistema {
+export interface ModuloSistema {
   id: string;
   titulo: string;
   rota: string | null;
+  descricao: string | null;
+  ordem: number;
+  gerenciavel?: boolean;
 }
 
-type NivelPorPapel = Record<string, NivelAcesso>;
-
-interface AcessosContexto {
-  modulos: ModuloSistema[];
-  permissoes: Record<string, NivelPorPapel>;
-  carregando: boolean;
-  nivelDoModulo: (moduloId: string) => NivelAcesso | null;
-  nivelDaRota: (rota: string) => NivelAcesso | null;
-  podeAcessarRota: (rota: string) => boolean;
-  podeEditarModulo: (moduloId: string) => boolean;
-  atualizarPermissoes: () => Promise<void>;
+export interface PermissaoModulo {
+  modulo_id: string;
+  papel: Papel;
+  nivel: NivelAcesso;
 }
 
-const Contexto = createContext<AcessosContexto | null>(null);
+export const EVENTO_PERMISSOES_ATUALIZADAS = "faro:permissoes-atualizadas";
 
 const ORDEM_NIVEIS: NivelAcesso[] = ["nenhum", "consulta", "operacao", "total"];
 
-function nivelMaisAlto(niveis: NivelAcesso[]): NivelAcesso | null {
-  let melhor: NivelAcesso | null = null;
+function maiorNivel(niveis: NivelAcesso[]): NivelAcesso {
+  let maior: NivelAcesso = "nenhum";
   for (const nivel of niveis) {
-    if (melhor === null || ORDEM_NIVEIS.indexOf(nivel) > ORDEM_NIVEIS.indexOf(melhor)) {
-      melhor = nivel;
+    if (ORDEM_NIVEIS.indexOf(nivel) > ORDEM_NIVEIS.indexOf(maior)) {
+      maior = nivel;
+    }
+  }
+  return maior;
+}
+
+/** Normaliza rotas para comparacao ("/PCA/" -> "/pca"). */
+export function normalizarRota(rota: string): string {
+  const semQuery = rota.split("?")[0].split("#")[0];
+  const comBarra = semQuery.startsWith("/") ? semQuery : `/${semQuery}`;
+  return comBarra.length > 1 ? comBarra.replace(/\/+$/, "") : comBarra;
+}
+
+/**
+ * Descobre o modulo responsavel por uma rota. Rotas exatas vencem; caso nao
+ * haja correspondencia exata, usa o modulo cuja rota e o prefixo mais longo
+ * (ex.: "/pca/itens" cai em "/pca" e "/contratos/123" em "/contratos").
+ */
+export function moduloDaRota(
+  modulos: ModuloSistema[],
+  rota: string,
+): ModuloSistema | null {
+  const alvo = normalizarRota(rota);
+  const exatos = modulos.filter((modulo) => modulo.rota && normalizarRota(modulo.rota) === alvo);
+  if (exatos.length > 0) return exatos[0];
+
+  let melhor: ModuloSistema | null = null;
+  for (const modulo of modulos) {
+    if (!modulo.rota) continue;
+    const base = normalizarRota(modulo.rota);
+    if (base === "/" || alvo === base) continue;
+    if (alvo.startsWith(`${base}/`)) {
+      if (!melhor || normalizarRota(melhor.rota as string).length < base.length) {
+        melhor = modulo;
+      }
     }
   }
   return melhor;
 }
 
-export function AcessosProvider({ children }: { children: ReactNode }) {
-  const { papeis } = useAuth();
+export interface ValorAcessos {
+  modulos: ModuloSistema[];
+  permissoes: PermissaoModulo[];
+  papeis: Papel[];
+  carregando: boolean;
+  nivelDoModulo: (moduloId: string) => NivelAcesso | null;
+  nivelDaRota: (rota: string) => NivelAcesso | null;
+  podeAcessarRota: (rota: string) => boolean;
+  /** Verdadeiro quando o usuario pode criar/editar/excluir no modulo (ou rota). */
+  podeEditarModulo: (moduloOuRota: string) => boolean;
+  nivelDoPapelNoModulo: (moduloId: string, papel: Papel) => NivelAcesso | null;
+  recarregar: () => Promise<void>;
+}
+
+const AcessosContexto = createContext<ValorAcessos | null>(null);
+export { AcessosContexto };
+
+function useAcessosInterno(): ValorAcessos {
   const [modulos, setModulos] = useState<ModuloSistema[]>([]);
-  const [permissoes, setPermissoes] = useState<Record<string, NivelPorPapel>>({});
+  const [permissoes, setPermissoes] = useState<PermissaoModulo[]>([]);
+  const [papeis, setPapeis] = useState<Papel[]>([]);
   const [carregando, setCarregando] = useState(true);
 
-  const chavePapeis = papeis.join(",");
-
-  async function carregarMatriz() {
+  const recarregar = useCallback(async () => {
     setCarregando(true);
     try {
-      const [listaModulos, listaPermissoes] = await Promise.all([
+      const [modulosRes, permissoesRes, sessaoRes] = await Promise.all([
         supabase
           .from("modulos_sistema")
-          .select("id, titulo, rota")
+          .select("id, titulo, rota, descricao, ordem, gerenciavel")
           .order("ordem", { ascending: true }),
         supabase.from("permissoes_modulo").select("modulo_id, papel, nivel"),
+        supabase.auth.getUser(),
       ]);
 
-      if (listaModulos.data) {
-        setModulos(listaModulos.data as ModuloSistema[]);
-      }
+      setModulos((modulosRes.data ?? []) as ModuloSistema[]);
+      setPermissoes((permissoesRes.data ?? []) as PermissaoModulo[]);
 
-      if (listaPermissoes.data) {
-        const agrupado: Record<string, NivelPorPapel> = {};
-        for (const linha of listaPermissoes.data as {
-          modulo_id: string;
-          papel: string;
-          nivel: NivelAcesso;
-        }[]) {
-          if (!agrupado[linha.modulo_id]) agrupado[linha.modulo_id] = {};
-          agrupado[linha.modulo_id][linha.papel] = linha.nivel;
-        }
-        setPermissoes(agrupado);
+      const uid = sessaoRes.data.user?.id;
+      if (uid) {
+        const { data: papeisUsuario } = await supabase
+          .from("user_roles")
+          .select("papel")
+          .eq("user_id", uid);
+        setPapeis(
+          (papeisUsuario ?? [])
+            .map((linha) => linha.papel as Papel)
+            .filter((papel): papel is Papel => Boolean(papel)),
+        );
+      } else {
+        setPapeis([]);
       }
     } catch {
-      // Sem permissões carregadas, o acesso fica liberado e a edição fechada.
-      setPermissoes({});
+      // Mantem o ultimo estado conhecido: a interface continua utilizavel.
     } finally {
       setCarregando(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    void carregarMatriz();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chavePapeis]);
+    void recarregar();
+  }, [recarregar]);
 
-  // Recarrega a matriz quando ela muda no banco (ex.: admin ajusta permissoes).
-  useEffect(() => {
-    function aoAlterarPermissoes() {
-      void carregarMatriz();
-    }
-    window.addEventListener(EVENTO_PERMISSOES_ATUALIZADAS, aoAlterarPermissoes);
-    return () => window.removeEventListener(EVENTO_PERMISSOES_ATUALIZADAS, aoAlterarPermissoes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chavePapeis]);
+  const nivelDoPapelNoModulo = useCallback(
+    (moduloId: string, papel: Papel): NivelAcesso | null => {
+      const registros = permissoes.filter(
+        (permissao) => permissao.modulo_id === moduloId && permissao.papel === papel,
+      );
+      if (registros.length === 0) return null;
+      return maiorNivel(registros.map((registro) => registro.nivel));
+    },
+    [permissoes],
+  );
 
-  const valor = useMemo<AcessosContexto>(() => {
-    const nivelDoModulo = (moduloId: string): NivelAcesso | null => {
-      // Módulo inexistente na matriz: não há regra, então o acesso é livre.
-      if (!modulos.some((modulo) => modulo.id === moduloId)) return null;
-      const porPapel = permissoes[moduloId] ?? {};
+  const nivelDoModulo = useCallback(
+    (moduloId: string): NivelAcesso | null => {
+      if (papeis.length === 0) return null;
       const niveis = papeis
-        .map((papel) => porPapel[papel])
-        .filter((nivel): nivel is NivelAcesso => Boolean(nivel));
-      // Módulo cadastrado na matriz, mas sem nenhuma regra para os papeis do
-      // usuário: o usuário não tem acesso a ele.
-      if (niveis.length === 0) return "nenhum";
-      return nivelMaisAlto(niveis);
-    };
+        .map((papel) => nivelDoPapelNoModulo(moduloId, papel))
+        .filter((nivel): nivel is NivelAcesso => nivel !== null);
+      if (niveis.length === 0) return null;
+      return maiorNivel(niveis);
+    },
+    [nivelDoPapelNoModulo, papeis],
+  );
 
-    const nivelDaRota = (rota: string): NivelAcesso | null => {
-      // A rota pode ser a de um módulo ou uma sub-rota dele (ex.: /contratos/123).
-      const modulo = modulos
-        .filter(
-          (item) =>
-            typeof item.rota === "string" &&
-            item.rota.length > 0 &&
-            (rota === item.rota || rota.startsWith(`${item.rota}/`)),
-        )
-        .sort((a, b) => (b.rota ?? "").length - (a.rota ?? "").length)[0];
+  const nivelDaRota = useCallback(
+    (rota: string): NivelAcesso | null => {
+      const modulo = moduloDaRota(modulos, rota);
       if (!modulo) return null;
       return nivelDoModulo(modulo.id);
-    };
+    },
+    [modulos, nivelDoModulo],
+  );
 
-    const podeAcessarRota = (rota: string): boolean => {
+  const podeAcessarRota = useCallback(
+    (rota: string): boolean => {
       const nivel = nivelDaRota(rota);
-      if (nivel === null) return true;
-      return nivel !== "nenhum";
-    };
+      return nivel !== null && nivel !== "nenhum";
+    },
+    [nivelDaRota],
+  );
 
-    const podeEditarModulo = (moduloId: string): boolean => {
-      const nivel = nivelDoModulo(moduloId);
-      if (nivel === null) return false;
-      return nivel === "total" || nivel === "operacao";
-    };
+  const podeEditarModulo = useCallback(
+    (moduloOuRota: string): boolean => {
+      const alvo = normalizarRota(moduloOuRota);
+      const nivel = alvo.startsWith("/") ? nivelDaRota(alvo) : nivelDoModulo(alvo);
+      return nivel === "operacao" || nivel === "total";
+    },
+    [nivelDaRota, nivelDoModulo],
+  );
 
-    return {
+  return useMemo(
+    () => ({
       modulos,
       permissoes,
+      papeis,
       carregando,
       nivelDoModulo,
       nivelDaRota,
       podeAcessarRota,
       podeEditarModulo,
-      atualizarPermissoes: carregarMatriz,
-    };
-  }, [modulos, permissoes, carregando, papeis]);
-
-  return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
+      nivelDoPapelNoModulo,
+      recarregar,
+    }),
+    [
+      modulos,
+      permissoes,
+      papeis,
+      carregando,
+      nivelDoModulo,
+      nivelDaRota,
+      podeAcessarRota,
+      podeEditarModulo,
+      nivelDoPapelNoModulo,
+      recarregar,
+    ],
+  );
 }
 
-export function useAcessos() {
-  const ctx = useContext(Contexto);
-  if (!ctx) throw new Error("useAcessos precisa estar dentro de AcessosProvider");
-  return ctx;
+/**
+ * Contexto de acessos: le modulos e permissoes do banco e expoe o nivel do
+ * usuario em cada modulo. O menu lateral e montado a partir daqui, de modo que
+ * um item so aparece quando o usuario tem permissao no modulo correspondente.
+ */
+export function useAcessos(): ValorAcessos {
+  const contexto = useContext(AcessosContexto);
+  const interno = useAcessosInterno();
+  return contexto ?? interno;
 }
+
+/** Provider opcional: mantem o contexto disponivel para a arvore inteira. */
+export function AcessosProvider({ children }: { children: ReactNode }) {
+  const valor = useAcessosInterno();
+  return <AcessosContexto.Provider value={valor}>{children}</AcessosContexto.Provider>;
+}
+
+/** Alias mantido para compatibilidade com importacoes antigas. */
+export const usePermissoes = useAcessos;

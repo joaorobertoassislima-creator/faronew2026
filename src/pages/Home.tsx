@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth, type Papel } from "@/lib/auth";
-import { useAcessos } from "@/lib/acessos";
+import { useAcessos, type NivelAcesso } from "@/lib/acessos";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatarData } from "@/lib/format";
 import { useAvisoToast } from "@/lib/avisos";
@@ -95,20 +95,83 @@ const ATALHOS: Atalho[] = [
   },
 ];
 
+/** Rotas que ja possuem pagina implementada no sistema. */
+const ROTAS_IMPLEMENTADAS = new Set([
+  "/",
+  "/requisicoes",
+  "/almoxarife",
+  "/estoque",
+  "/entradas",
+  "/fornecedores",
+  "/catalogo-produtos",
+  "/contratos",
+  "/pca",
+  "/cip",
+  "/cadastros-basicos",
+  "/usuarios",
+]);
+
+const ICONES_POR_ROTA: Record<string, typeof Boxes> = {
+  "/": Boxes,
+  "/requisicoes": ClipboardList,
+  "/almoxarife": Boxes,
+  "/estoque": Boxes,
+  "/entradas": Truck,
+  "/fornecedores": Truck,
+  "/catalogo-produtos": FileSignature,
+  "/contratos": FileSignature,
+  "/pca": ClipboardList,
+  "/cip": Percent,
+  "/cadastros-basicos": Boxes,
+  "/usuarios": Users,
+  "/atas": FileText,
+  "/licitacoes": Gavel,
+  "/auditoria": ScrollText,
+  "/movimentacoes": Boxes,
+};
+
 export default function Home() {
   const { perfil, papeis, erroPerfil } = useAuth();
-  const { nivelDaRota } = useAcessos();
+  const { nivelDaRota, modulos } = useAcessos();
   const hoje = formatarData(new Date());
 
   useAvisoToast(erroPerfil, "erro");
 
-  // Os atalhos seguem a matriz de permissoes; quando o modulo ainda nao tem
-  // configuracao, vale a lista de papeis do atalho.
-  const atalhos = ATALHOS.filter((atalho) => {
-    const nivel = nivelDaRota(atalho.rota);
-    if (nivel !== null) return nivel !== "nenhum";
-    return atalho.papeis.some((papel) => papeis.includes(papel));
-  });
+  // Os atalhos sao montados a partir dos modulos cadastrados no banco e
+  // respeitam a matriz de permissoes: so aparecem quando o usuario tem nivel
+  // diferente de "nenhum" no modulo correspondente.
+  const atalhos = (() => {
+    const itens = modulos
+      .filter((modulo) => Boolean(modulo.rota))
+      .map((modulo) => {
+        const rota = modulo.rota as string;
+        const nivel = nivelDaRota(rota);
+        const doBanco = ATALHOS.find((atalho) => atalho.rota === rota);
+        return {
+          titulo: doBanco?.titulo ?? modulo.titulo,
+          descricao: doBanco?.descricao ?? modulo.descricao ?? "",
+          icone: doBanco?.icone ?? ICONES_POR_ROTA[rota] ?? FileText,
+          rota,
+          disponivel: ROTAS_IMPLEMENTADAS.has(rota),
+          nivel,
+        };
+      })
+      .filter((item) => item.nivel !== null && item.nivel !== "nenhum");
+
+    if (itens.length > 0) return itens;
+
+    // Sem modulos registrados no banco: mantem a lista estatica por papeis.
+    return ATALHOS.filter((atalho) =>
+      atalho.papeis.some((papel) => papeis.includes(papel)),
+    ).map((atalho) => ({
+      titulo: atalho.titulo,
+      descricao: atalho.descricao,
+      icone: atalho.icone,
+      rota: atalho.rota,
+      disponivel: atalho.disponivel === true,
+      nivel: null as NivelAcesso | null,
+    }));
+  })();
 
   return (
     <div className="space-y-6">

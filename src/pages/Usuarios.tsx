@@ -22,6 +22,7 @@ import ModalRedefinirSenha from "@/components/usuarios/ModalRedefinirSenha";
 import MatrizPermissoes from "@/components/usuarios/MatrizPermissoes";
 import ModalAcessosUsuario from "@/components/usuarios/ModalAcessosUsuario";
 import { PAPEIS, type Papel, useAuth } from "@/lib/auth";
+import { EVENTO_PERMISSOES_ATUALIZADAS } from "@/lib/acessos";
 import {
   listarAcessosUsuario,
   listarMatriz,
@@ -195,6 +196,7 @@ export default function Usuarios() {
       toast("Usuário atualizado com sucesso.");
       setModalAberto(false);
       setUsuarioEmEdicao(null);
+      window.dispatchEvent(new Event(EVENTO_PERMISSOES_ATUALIZADAS));
       await carregar();
       return null;
     }
@@ -214,6 +216,7 @@ export default function Usuarios() {
 
     toast("Usuário criado com sucesso.");
     setModalAberto(false);
+    window.dispatchEvent(new Event(EVENTO_PERMISSOES_ATUALIZADAS));
     await carregar();
     return null;
   }
@@ -249,6 +252,8 @@ export default function Usuarios() {
           : modulo,
       ),
     );
+    // Avisa o contexto de acessos para recalcular o menu imediatamente.
+    window.dispatchEvent(new Event(EVENTO_PERMISSOES_ATUALIZADAS));
     toast("Permissão aplicada no sistema.");
   }
 

@@ -93,8 +93,51 @@ function mensagemDeErro(erro: unknown): string {
   if (!erro) return "Erro inesperado.";
   if (typeof erro === "string") return erro;
   if (erro instanceof Error) return erro.message;
-  const objeto = erro as { message?: string; error_description?: string };
-  return objeto.message ?? objeto.error_description ?? "Erro inesperado.";
+  const objeto = erro as {
+    message?: string;
+    error_description?: string;
+    error?: string;
+    hint?: string;
+  };
+  const base =
+    objeto.message ??
+    objeto.error_description ??
+    objeto.error ??
+    (typeof objeto.hint === "string" ? objeto.hint : undefined) ??
+    "Erro inesperado.";
+  return base;
+}
+
+/**
+ * Extrai a mensagem do corpo de resposta de uma Edge Function.
+ *
+ * O `supabase.functions.invoke` não inclui o corpo da resposta no objeto de
+ * erro (apenas o status HTTP), então sem esta leitura o usuário veria uma
+ * mensagem genérica como "Edge Function returned a non-2xx status code".
+ */
+async function erroDaFuncao(erro: unknown): Promise<string> {
+  const contexto = (erro as { context?: unknown } | null)?.context;
+  if (contexto && typeof (contexto as Response).json === "function") {
+    try {
+      const corpo = (await (contexto as Response).clone().json()) as
+        | { erro?: string; error?: string; message?: string }
+        | null;
+      if (corpo) {
+        const mensagem = corpo.erro ?? corpo.error ?? corpo.message;
+        if (typeof mensagem === "string" && mensagem.trim()) return mensagem;
+      }
+    } catch {
+      /* corpo não é JSON: seguimos com a mensagem padrão */
+    }
+  }
+  return mensagemDeErro(erro);
+}
+
+/** Normaliza campos de texto/UUID que podem chegar vazios do formulário. */
+function textoOuNulo(valor: unknown): string | null {
+  if (valor === null || valor === undefined) return null;
+  const texto = String(valor).trim();
+  return texto.length ? texto : null;
 }
 
 /** Normaliza uma lista de papéis recebida do formulário. */
@@ -152,23 +195,30 @@ export const listarDepartamentosSimples = listarDepartamentos;
  * Devolve `null` em caso de sucesso ou a mensagem de erro.
  */
 export async function criarUsuario(dados: DadosUsuario): Promise<string | null> {
-  const { data, error } = await supabase.functions.invoke("gerenciar-usuarios", {
-    body: {
-      acao: "criar",
-      nome: dados.nome ?? "",
-      email: dados.email ?? "",
-      senha: dados.senha ?? "",
-      matricula: dados.matricula ?? "",
-      cargo: dados.cargo ?? "",
-      setor: dados.setor ?? "",
-      telefone: dados.telefone ?? "",
-      departamento_id: dados.departamento_id ?? null,
-      ativo: dados.ativo !== false,
-      papeis: normalizarPapeis(dados.papeis),
-    },
-  });
+  let data: unknown = null;
+  let error: unknown = null;
 
-  if (error) return mensagemDeErro(error);
+  try {
+    ({ data, error } = await supabase.functions.invoke("gerenciar-usuarios", {
+      body: {
+        acao: "criar",
+        nome: textoOuNulo(dados.nome) ?? "",
+        email: textoOuNulo(dados.email) ?? "",
+        senha: dados.senha ?? "",
+        matricula: textoOuNulo(dados.matricula) ?? "",
+        cargo: textoOuNulo(dados.cargo) ?? "",
+        setor: textoOuNulo(dados.setor) ?? "",
+        telefone: textoOuNulo(dados.telefone) ?? "",
+        departamento_id: textoOuNulo(dados.departamento_id),
+        ativo: dados.ativo !== false,
+        papeis: normalizarPapeis(dados.papeis),
+      },
+    }));
+  } catch (falha) {
+    return "Não foi possível falar com o servidor: " + mensagemDeErro(falha);
+  }
+
+  if (error) return await erroDaFuncao(error);
   const retorno = (data ?? {}) as { id?: string; mensagem?: string; erro?: string };
   if (retorno.erro) return retorno.erro;
   return null;
@@ -183,11 +233,18 @@ export async function redefinirSenhaUsuario(
   userId: string,
   senha: string,
 ): Promise<string | null> {
-  const { data, error } = await supabase.functions.invoke("gerenciar-usuarios", {
-    body: { acao: "redefinir-senha", user_id: userId, senha },
-  });
+  let data: unknown = null;
+  let error: unknown = null;
 
-  if (error) return mensagemDeErro(error);
+  try {
+    ({ data, error } = await supabase.functions.invoke("gerenciar-usuarios", {
+      body: { acao: "redefinir_senha", user_id: userId, senha },
+    }));
+  } catch (falha) {
+    return "Não foi possível falar com o servidor: " + mensagemDeErro(falha);
+  }
+
+  if (error) return await erroDaFuncao(error);
   const retorno = (data ?? {}) as { mensagem?: string; erro?: string };
   if (retorno.erro) return retorno.erro;
   return null;
@@ -205,6 +262,8 @@ export async function atualizarUsuario(
   userId: string,
   dados: DadosUsuario,
 ): Promise<string | null> {
+  const departamento = textoOuNulo(dados.departamento_id);
+
   const { error } = await supabase.rpc("atualizar_usuario", {
     p_user_id: userId,
     p_nome: dados.nome ?? "",
@@ -213,12 +272,21 @@ export async function atualizarUsuario(
     p_setor: dados.setor ?? "",
     p_telefone: dados.telefone ?? "",
     p_ativo: dados.ativo ?? null,
-    p_departamento_id: dados.departamento_id ?? null,
+    p_departamento_id: departamento,
     p_papeis: normalizarPapeis(dados.papeis),
-    p_remover_departamento: !dados.departamento_id,
+    p_remover_departamento: !departamento,
   });
 
   if (error) return mensagemDeErro(error);
+
+  // Trocar a senha durante a edição é opcional e exige a API administrativa
+  // do Auth, então fica na Edge Function.
+  const senha = textoOuNulo(dados.senha);
+  if (senha) {
+    const problema = await redefinirSenhaUsuario(userId, senha);
+    if (problema) return problema;
+  }
+
   return null;
 }
 

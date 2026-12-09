@@ -92,6 +92,30 @@ export default function Cip() {
   const colunaValor = colunaPorPapel(cabecalhos, "valor");
   const colunaVencimento = colunaPorPapel(cabecalhos, "vencimento");
   const colunaSituacao = colunaPorPapel(cabecalhos, "situacao");
+  const colunaFornecedor = colunaPorPapel(cabecalhos, "fornecedor");
+  const colunaDocumento = colunaPorPapel(cabecalhos, "cnpj");
+  const colunaContrato = colunaPorPapel(cabecalhos, "contrato");
+
+  /**
+   * Situação do registro: quando o arquivo não traz uma coluna de situação
+   * (layout oficial da CIP), ela é deduzida pela data de vencimento.
+   */
+  const situacaoRegistro = useCallback(
+    (registro: Record<string, string>): "quitado" | "vencido" | "aberto" => {
+      if (colunaSituacao) {
+        const texto = registro[colunaSituacao.chave] ?? "";
+        if (situacaoQuitada(texto)) return "quitado";
+        if (/vencid/i.test(texto)) return "vencido";
+        return "aberto";
+      }
+      const vencimento = colunaVencimento
+        ? dataIso(registro[colunaVencimento.chave] ?? "")
+        : null;
+      if (vencimento && new Date(`${vencimento}T23:59:59`) < new Date()) return "vencido";
+      return "aberto";
+    },
+    [colunaSituacao, colunaVencimento],
+  );
 
   const filtrados = useMemo(() => {
     const busca = termo.trim().toLowerCase();
@@ -100,8 +124,15 @@ export default function Cip() {
 
     return registros.filter((registro) => {
       if (busca) {
-        const texto = Object.values(registro).join(" ").toLowerCase();
-        if (!texto.includes(busca)) return false;
+        const alvo = [
+          colunaFornecedor ? registro[colunaFornecedor.chave] : "",
+          colunaDocumento ? registro[colunaDocumento.chave] : "",
+          colunaContrato ? registro[colunaContrato.chave] : "",
+          ...Object.values(registro),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!alvo.includes(busca)) return false;
       }
 
       if (limite && colunaVencimento) {
@@ -110,17 +141,26 @@ export default function Cip() {
         if (new Date(`${vencimento}T23:59:59`) < limite) return false;
       }
 
-      if (situacao !== "todos" && colunaSituacao) {
-        const texto = (registro[colunaSituacao.chave] ?? "").toLowerCase();
-        const quitada = situacaoQuitada(texto);
-        if (situacao === "aberto" && quitada) return false;
-        if (situacao === "vencido" && !/vencid/i.test(texto)) return false;
-        if (situacao === "quitado" && !quitada) return false;
+      if (situacao !== "todos") {
+        const atual = situacaoRegistro(registro);
+        if (situacao === "aberto" && atual !== "aberto") return false;
+        if (situacao === "vencido" && atual !== "vencido") return false;
+        if (situacao === "quitado" && atual !== "quitado") return false;
       }
 
       return true;
     });
-  }, [registros, termo, periodo, situacao, colunaVencimento, colunaSituacao]);
+  }, [
+    registros,
+    termo,
+    periodo,
+    situacao,
+    colunaVencimento,
+    colunaFornecedor,
+    colunaDocumento,
+    colunaContrato,
+    situacaoRegistro,
+  ]);
 
   const indicadores = useMemo(() => {
     let total = 0;
@@ -131,12 +171,8 @@ export default function Cip() {
       const valor = colunaValor ? valorNumerico(registro[colunaValor.chave] ?? "") ?? 0 : 0;
       total += valor;
 
-      const textoSituacao = colunaSituacao ? (registro[colunaSituacao.chave] ?? "") : "";
-      const quitada = situacaoQuitada(textoSituacao);
-      const vencimento = colunaVencimento ? dataIso(registro[colunaVencimento.chave] ?? "") : null;
-      const atrasado = vencimento ? new Date(`${vencimento}T23:59:59`) < new Date() : false;
-
-      if (!quitada || atrasado) {
+      const situacaoAtual = situacaoRegistro(registro);
+      if (situacaoAtual !== "quitado") {
         inadimplentes += 1;
         emAberto += valor;
       }
@@ -144,7 +180,7 @@ export default function Cip() {
 
     const indice = total > 0 ? (emAberto / total) * 100 : 0;
     return { total, emAberto, inadimplentes, indice };
-  }, [filtrados, colunaValor, colunaSituacao, colunaVencimento]);
+  }, [filtrados, colunaValor, situacaoRegistro]);
 
   const excluir = useCallback(
     async (id: string) => {
@@ -159,7 +195,12 @@ export default function Cip() {
     [carregar, toast],
   );
 
-  function formatarCelula(chave: string, valor: string, tipo: string): string {
+  function formatarCelula(chave: string, valor: string, tipo: string, papel?: string): string {
+    if (papel === "valor") {
+      const numero = valorNumerico(valor);
+      return numero === null ? valor || "—" : formatarMoeda(numero);
+    }
+    if (papel === "cnpj") return valor ? formatarDocumento(valor) : "—";
     if (tipo === "moeda") {
       const numero = valorNumerico(valor);
       return numero === null ? valor || "—" : formatarMoeda(numero);
@@ -375,6 +416,7 @@ export default function Cip() {
                               coluna.chave,
                               registro[coluna.chave] ?? "",
                               coluna.tipo,
+                              coluna.papel,
                             )}
                           </td>
                         ))}

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth, type Papel } from "@/lib/auth";
-import { useAcessos, type NivelAcesso } from "@/lib/acessos";
+import { useAcessos, rotaImplementada, type NivelAcesso } from "@/lib/acessos";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatarData } from "@/lib/format";
 import { useAvisoToast } from "@/lib/avisos";
@@ -95,22 +95,6 @@ const ATALHOS: Atalho[] = [
   },
 ];
 
-/** Rotas que ja possuem pagina implementada no sistema. */
-const ROTAS_IMPLEMENTADAS = new Set([
-  "/",
-  "/requisicoes",
-  "/almoxarife",
-  "/estoque",
-  "/entradas",
-  "/fornecedores",
-  "/catalogo-produtos",
-  "/contratos",
-  "/pca",
-  "/cip",
-  "/cadastros-basicos",
-  "/usuarios",
-]);
-
 const ICONES_POR_ROTA: Record<string, typeof Boxes> = {
   "/": Boxes,
   "/requisicoes": ClipboardList,
@@ -152,7 +136,7 @@ export default function Home() {
           descricao: doBanco?.descricao ?? modulo.descricao ?? "",
           icone: doBanco?.icone ?? ICONES_POR_ROTA[rota] ?? FileText,
           rota,
-          disponivel: ROTAS_IMPLEMENTADAS.has(rota),
+          disponivel: rotaImplementada(rota),
           nivel,
         };
       })
@@ -168,7 +152,7 @@ export default function Home() {
       descricao: atalho.descricao,
       icone: atalho.icone,
       rota: atalho.rota,
-      disponivel: atalho.disponivel === true,
+      disponivel: rotaImplementada(atalho.rota),
       nivel: null as NivelAcesso | null,
     }));
   })();
@@ -236,7 +220,7 @@ export default function Home() {
                     </Link>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground">
-                      Módulo em construção
+                      Em breve
                       <ArrowRight className="h-4 w-4" />
                     </span>
                   )}
@@ -251,8 +235,7 @@ export default function Home() {
         <h2 className="text-sm font-semibold">Sobre o SisPatri</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           Sistema de controle de estoque e compras da Prefeitura Municipal de Ourinhos/SP. Os módulos
-          de requisições, estoque, fornecedores, contratos, atas, licitações e auditoria estão em
-          construção e serão liberados por módulo, de acordo com o seu perfil de acesso.
+          disponíveis abaixo já podem ser usados e são liberados de acordo com o seu perfil de acesso.
         </p>
       </section>
     </div>

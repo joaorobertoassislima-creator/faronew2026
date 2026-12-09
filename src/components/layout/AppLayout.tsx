@@ -15,6 +15,7 @@ import {
   Menu,
   Package,
   PackageOpen,
+  Percent,
   ScrollText,
   Truck,
   User,
@@ -107,6 +108,12 @@ const ITENS_MENU: ItemMenu[] = [
     icone: Gavel,
     papeis: ["administrador", "agente_compras", "auditor"],
     disponivel: false,
+  },
+  {
+    titulo: "CIP - Inadimplência",
+    rota: "/cip",
+    icone: Percent,
+    papeis: ["administrador", "agente_compras", "auditor"],
   },
   {
     titulo: "Cadastros Básicos",

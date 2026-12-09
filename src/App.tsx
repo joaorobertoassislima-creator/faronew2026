@@ -20,6 +20,7 @@ import Entradas from "@/pages/Entradas";
 import Requisicoes from "@/pages/Requiacoes";
 import Almoxarife from "@/pages/Almoxarife";
 import Usuarios from "@/pages/Usuarios";
+import Cip from "@/pages/Cip";
 import { NotificacoesProvider } from "@/lib/notificacoesContexto";
 import AppLayout from "@/components/layout/AppLayout";
 import { ToastProvider } from "@/components/ui/toast";
@@ -198,6 +199,14 @@ export default function App() {
         element={
           <RotaProtegida>
             <Usuarios />
+          </RotaProtegida>
+        }
+      />
+      <Route
+        path="/cip"
+        element={
+          <RotaProtegida>
+            <Cip />
           </RotaProtegida>
         }
       />

@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { converterNumero, decodificarArquivo, parsearCsv } from "@/lib/pcaImportacao";
+import { formatarDataISO, formatarMoeda } from "@/lib/format";
 
 /**
  * Importador inteligente de CSV para o módulo CIP - Inadimplência.
@@ -418,6 +419,143 @@ export async function listarImportacoesCip(): Promise<ImportacaoCip[]> {
 export async function removerImportacaoCip(id: string): Promise<string | null> {
   const { error } = await supabase.from("cip_importacoes").delete().eq("id", id);
   return error ? error.message : null;
+}
+
+/** Formata CNPJ/CPF sem formatação para exibição em tabela. */
+export function formatarDocumento(valor: string): string {
+  const digitos = valor.replace(/\D/g, "");
+  if (digitos.length === 14) {
+    return `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`;
+  }
+  if (digitos.length === 11) {
+    return `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}`;
+  }
+  return valor;
+}
+
+/**
+ * Formata uma célula do CSV para exibição, respeitando o papel semântico
+ * (valor, documento) e o tipo inferido da coluna.
+ */
+export function formatarCelulaCip(valor: string, tipo: TipoColuna, papel: PapelColuna): string {
+  if (papel === "valor") {
+    const numero = valorNumerico(valor);
+    return numero === null ? valor || "—" : formatarMoeda(numero);
+  }
+  if (papel === "cnpj") return valor ? formatarDocumento(valor) : "—";
+  if (tipo === "moeda") {
+    const numero = valorNumerico(valor);
+    return numero === null ? valor || "—" : formatarMoeda(numero);
+  }
+  if (tipo === "data") {
+    const iso = dataIso(valor);
+    return iso ? formatarDataISO(iso) : valor || "—";
+  }
+  if (tipo === "documento") return valor ? formatarDocumento(valor) : "—";
+  if (tipo === "numero") {
+    const numero = valorNumerico(valor);
+    return numero === null ? valor || "—" : numero.toLocaleString("pt-BR");
+  }
+  return valor || "—";
+}
+
+/** Registro do CSV com sua posição original na importação. */
+export interface RegistroCip {
+  registro: Record<string, string>;
+  indice: number;
+}
+
+/** Agrupamento de registros pelo documento do cliente (Doc.Cliente). */
+export interface GrupoCip {
+  /** Chave de agrupamento (documento sem pontuação). */
+  chave: string;
+  /** Documento do cliente como veio no CSV. */
+  documento: string;
+  /** Documento formatado (CNPJ/CPF) para exibição. */
+  documentoFormatado: string;
+  /** Nome do cliente (fornecedor) identificado no grupo. */
+  nome: string;
+  /** Registros que pertencem ao grupo. */
+  registros: RegistroCip[];
+  /** Soma dos valores do grupo. */
+  total: number;
+  /** Quantidade de registros do grupo. */
+  quantidade: number;
+}
+
+/**
+ * Categoriza os registros pelo documento do cliente: registros com o mesmo
+ * "Doc.Cliente" formam um grupo e os valores são somados.
+ */
+export function agruparPorDocumento(
+  cabecalhos: ColunaCip[],
+  registros: Record<string, string>[],
+  opcoes: {
+    colunaValor?: ColunaCip;
+    colunaFornecedor?: ColunaCip;
+    colunaDocumento?: ColunaCip;
+    colunaContrato?: ColunaCip;
+  } = {},
+): GrupoCip[] {
+  const { colunaValor, colunaFornecedor, colunaDocumento, colunaContrato } = opcoes;
+
+  const grupos = new Map<string, GrupoCip>();
+
+  registros.forEach((registro, indice) => {
+    const documentoBruto = colunaDocumento ? (registro[colunaDocumento.chave] ?? "").trim() : "";
+    const digitos = documentoBruto.replace(/\D/g, "");
+    const chave = digitos || documentoBruto.toLowerCase() || "sem-documento";
+
+    let grupo = grupos.get(chave);
+    if (!grupo) {
+      grupo = {
+        chave,
+        documento: documentoBruto,
+        documentoFormatado: documentoBruto
+          ? formatarDocumento(documentoBruto)
+          : "Sem documento",
+        nome:
+          (colunaFornecedor ? (registro[colunaFornecedor.chave] ?? "").trim() : "") ||
+          (documentoBruto ? documentoBruto : "Cliente não identificado"),
+        registros: [],
+        total: 0,
+        quantidade: 0,
+      };
+      grupos.set(chave, grupo);
+    }
+
+    if (grupo.nome === "Cliente não identificado" && colunaFornecedor) {
+      const nome = (registro[colunaFornecedor.chave] ?? "").trim();
+      if (nome) grupo.nome = nome;
+    }
+
+    const valor = colunaValor ? valorNumerico(registro[colunaValor.chave] ?? "") ?? 0 : 0;
+    grupo.total += valor;
+    grupo.quantidade += 1;
+    grupo.registros.push({ registro, indice });
+  });
+
+  const lista = [...grupos.values()];
+
+  // Registros sem documento são agrupados pelo contrato, quando existir.
+  if (!colunaDocumento && colunaContrato) {
+    const porContrato = new Map<string, GrupoCip>();
+    for (const grupo of lista) {
+      const contrato = grupo.registros[0]?.registro[colunaContrato.chave] ?? "";
+      const chave = contrato.trim().toLowerCase() || grupo.chave;
+      const existente = porContrato.get(chave);
+      if (existente) {
+        existente.total += grupo.total;
+        existente.quantidade += grupo.quantidade;
+        existente.registros.push(...grupo.registros);
+      } else {
+        porContrato.set(chave, { ...grupo, chave });
+      }
+    }
+    return [...porContrato.values()];
+  }
+
+  return lista.sort((a, b) => b.total - a.total);
 }
 
 /** Decodifica um arquivo binário respeitando a codificação original. */

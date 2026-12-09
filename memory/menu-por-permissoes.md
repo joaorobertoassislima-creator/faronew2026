@@ -25,7 +25,22 @@
   gestor_aprovador, servidor, auditor). Combinações sem acesso ficam com
   `nivel = 'nenhum'`, que não gera item de menu.
 - Alterar permissões pela tela de Usuários é imediato: a matriz salva via
-  `salvar_permissao_modulo` e o front recarrega as permissões.
+  `salvar_permissao_modulo` e o front recalcula o menu na hora (evento
+  `faro:permissoes-atualizadas`, em `src/lib/acessos.tsx`).
+- A tela inicial (`src/pages/Home.tsx`) segue a mesma regra: os cards de
+  atalho são montados a partir de `modulos_sistema` e só aparecem para quem
+  tem nível diferente de `nenhum` no módulo. Antes ela usava uma lista fixa
+  por papel, o que ignorava a matriz.
+
+## Ajustes de matriz (2026-12)
+
+- `administrador` passou a `total` em todos os módulos (inclusive `atas`,
+  `licitacoes`, `movimentacoes`, `cadastros` e `usuarios`).
+- `movimentacoes`: `total` para `administrador` e `almoxarife`.
+- `cadastros`: `consulta` para `gestor_aprovador` e `servidor`.
+- `contratos`: o `almoxarife` mantém leitura compartilhada, mas perdeu as
+  políticas de escrita (INSERT/UPDATE/DELETE) — o nível no módulo é
+  `consulta`.
 
 ## Regra de dados
 

@@ -38,6 +38,17 @@ export interface PermissaoModulo {
 
 export const EVENTO_PERMISSOES_ATUALIZADAS = "faro:permissoes-atualizadas";
 
+/**
+ * Rotas de uso pessoal (perfil e notificacoes): nao pertencem a nenhum modulo
+ * do sistema e ficam liberadas para qualquer usuario autenticado.
+ */
+export const ROTAS_PESSOAIS = ["/perfil", "/notificacoes"];
+
+function ehRotaPessoal(rota: string): boolean {
+  const alvo = normalizarRota(rota);
+  return ROTAS_PESSOAIS.some((item) => normalizarRota(item) === alvo);
+}
+
 const ORDEM_NIVEIS: NivelAcesso[] = ["nenhum", "consulta", "operacao", "total"];
 
 function maiorNivel(niveis: NivelAcesso[]): NivelAcesso {
@@ -147,6 +158,18 @@ function useAcessosInterno(): ValorAcessos {
     void recarregar();
   }, [recarregar]);
 
+  // Quando a matriz de permissoes muda (tela de Usuarios), o menu e as
+  // paginas liberadas sao recalculadas imediatamente.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const aoAtualizar = () => {
+      void recarregar();
+    };
+    window.addEventListener(EVENTO_PERMISSOES_ATUALIZADAS, aoAtualizar);
+    return () =>
+      window.removeEventListener(EVENTO_PERMISSOES_ATUALIZADAS, aoAtualizar);
+  }, [recarregar]);
+
   const nivelDoPapelNoModulo = useCallback(
     (moduloId: string, papel: Papel): NivelAcesso | null => {
       const registros = permissoes.filter(
@@ -172,6 +195,7 @@ function useAcessosInterno(): ValorAcessos {
 
   const nivelDaRota = useCallback(
     (rota: string): NivelAcesso | null => {
+      if (ehRotaPessoal(rota)) return "consulta";
       const modulo = moduloDaRota(modulos, rota);
       if (!modulo) return null;
       return nivelDoModulo(modulo.id);
@@ -181,6 +205,7 @@ function useAcessosInterno(): ValorAcessos {
 
   const podeAcessarRota = useCallback(
     (rota: string): boolean => {
+      if (ehRotaPessoal(rota)) return true;
       const nivel = nivelDaRota(rota);
       return nivel !== null && nivel !== "nenhum";
     },

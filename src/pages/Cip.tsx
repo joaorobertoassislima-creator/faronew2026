@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
+import { useAcessos } from "@/lib/acessos";
 import ImportadorCip from "@/components/cip/ImportadorCip";
 import ModalDetalheCip from "@/components/cip/ModalDetalheCip";
 import {
@@ -212,6 +213,10 @@ function FiltroNumero({
  * são calculados a partir dos dados importados.
  */
 export default function Cip() {
+  const { podeEditarModulo } = useAcessos();
+  // Importar e remover importações é uma operação do módulo CIP: apenas
+  // quem tem o nível de edição na matriz de acessos consegue hacerlo.
+  const podeEditar = podeEditarModulo("cip");
   const { toast } = useToast();
 
   const [importacoes, setImportacoes] = useState<ImportacaoCip[]>([]);
@@ -485,7 +490,7 @@ export default function Cip() {
         {carregando && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       </div>
 
-      <ImportadorCip onImportado={carregar} />
+      {podeEditar && <ImportadorCip onImportado={carregar} />}
 
       {erroCarga && (
         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -509,15 +514,17 @@ export default function Cip() {
                 </option>
               ))}
             </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => selecionadaId && void excluir(selecionadaId)}
-              disabled={!selecionadaId}
-            >
-              <Trash2 className="h-4 w-4" />
-              Remover importação
-            </Button>
+            {podeEditar && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => selecionadaId && void excluir(selecionadaId)}
+                disabled={!selecionadaId}
+              >
+                <Trash2 className="h-4 w-4" />
+                Remover importação
+              </Button>
+            )}
           </CardContent>
         </Card>
       )}

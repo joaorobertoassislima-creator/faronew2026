@@ -21,6 +21,7 @@ import {
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import { useAcessos } from "@/lib/acessos";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -207,9 +208,12 @@ export default function PCAItens() {
   const { catalogoId } = useParams();
   const navegar = useNavigate();
   const { papeis } = useAuth();
+  // Os papéis seguem válidos para exibição; a edição usa a matriz de acessos.
+  void papeis;
   const { toast } = useToast();
-  const podeEditar =
-    papeis.includes("administrador") || papeis.includes("agente_compras");
+  const { podeEditarModulo } = useAcessos();
+  // A permissao de edicao vem da matriz de acessos (modulo x papel).
+  const podeEditar = podeEditarModulo("pca");
 
   const [catalogo, setCatalogo] = useState<CatalogoPCA | null>(null);
   const [gerais, setGerais] = useState<ItemGeralPCA[]>([]);

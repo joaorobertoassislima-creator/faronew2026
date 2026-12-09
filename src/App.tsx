@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
+import { useAcessos } from "@/lib/acessos";
 import Login from "@/pages/Login";
 import CadastroAdministrador from "@/pages/CadastroAdministrador";
 import RedefinirSenha from "@/pages/RedefinirSenha";
@@ -27,8 +28,10 @@ import { ToastProvider } from "@/components/ui/toast";
 
 function RotaProtegida({ children }: { children: ReactNode }) {
   const { sessao, carregando } = useAuth();
+  const { podeAcessarRota, carregando: carregandoAcessos } = useAcessos();
+  const local = useLocation();
 
-  if (carregando) {
+  if (carregando || carregandoAcessos) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <p className="text-sm text-muted-foreground">Carregando…</p>
@@ -38,6 +41,11 @@ function RotaProtegida({ children }: { children: ReactNode }) {
 
   if (!sessao) {
     return <Navigate to="/login" replace />;
+  }
+
+  // A matriz de permissoes define quem alcanca cada pagina do sistema.
+  if (!podeAcessarRota(local.pathname)) {
+    return <Navigate to="/" replace />;
   }
 
   return <AppLayout>{children}</AppLayout>;

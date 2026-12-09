@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import { useAcessos } from "@/lib/acessos";
 import { traduzirErroSupabase } from "@/lib/erros";
 import {
   dataParaIso,
@@ -71,9 +72,12 @@ export default function ContratoDetalhe() {
   const { id } = useParams<{ id: string }>();
   const navegar = useNavigate();
   const { papeis } = useAuth();
+  // Os papéis seguem válidos para exibição; a edição usa a matriz de acessos.
+  void papeis;
   const { toast } = useToast();
-  const podeEditar =
-    papeis.includes("administrador") || papeis.includes("agente_compras");
+  const { podeEditarModulo } = useAcessos();
+  // A permissao de edicao vem da matriz de acessos (modulo x papel).
+  const podeEditar = podeEditarModulo("contratos");
 
   const [contrato, setContrato] = useState<Contrato | null>(null);
   const [aditivos, setAditivos] = useState<Aditivo[]>([]);

@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useAuth, type Papel } from "@/lib/auth";
+import { useAuth } from "@/lib/auth";
 import { useAcessos, type NivelAcesso } from "@/lib/acessos";
 import { useNotificacoes } from "@/lib/notificacoesContexto";
 import { cn } from "@/lib/utils";
@@ -31,111 +31,52 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import ModalAjuda from "@/components/layout/ModalAjuda";
 
-interface ItemMenu {
-  titulo: string;
-  rota: string;
-  icone: typeof HomeIcon;
-  papeis?: Papel[];
-  disponivel?: boolean;
-}
-
-const ITENS_MENU: ItemMenu[] = [
-  { titulo: "Início", rota: "/", icone: HomeIcon },
-  {
-    titulo: "Requisições",
-    rota: "/requisicoes",
-    icone: ClipboardList,
-    papeis: ["administrador", "servidor", "gestor_aprovador", "almoxarife", "auditor"],
-  },
-  {
-    titulo: "Painel do Almoxarifado",
-    rota: "/almoxarife",
-    icone: PackageOpen,
-    papeis: ["administrador", "almoxarife", "auditor"],
-  },
-  {
-    titulo: "Estoque",
-    rota: "/estoque",
-    icone: Boxes,
-    papeis: ["administrador", "almoxarife", "agente_compras", "auditor"],
-  },
-  {
-    titulo: "Entradas",
-    rota: "/entradas",
-    icone: Truck,
-    papeis: ["administrador", "almoxarife", "agente_compras", "auditor"],
-  },
-  {
-    titulo: "Entradas e Saídas",
-    rota: "/movimentacoes",
+/**
+ * Icones e rotulos curtos por rota. A lista de modulos e as permissoes vem do
+ * banco (modulos_sistema + permissoes_modulo): o menu e montado a partir
+ * deles, e o item so aparece quando o usuario tem nivel diferente de
+ * "nenhum" no modulo correspondente.
+ */
+const METADADOS_ROTA: Record<
+  string,
+  { icone: typeof HomeIcon; titulo: string; disponivel?: boolean }
+> = {
+  "/": { icone: HomeIcon, titulo: "Início" },
+  "/requisicoes": { icone: ClipboardList, titulo: "Requisições" },
+  "/almoxarife": { icone: PackageOpen, titulo: "Painel do Almoxarifado" },
+  "/estoque": { icone: Boxes, titulo: "Estoque" },
+  "/entradas": { icone: Truck, titulo: "Entradas" },
+  "/movimentacoes": {
     icone: Package,
-    papeis: ["administrador", "almoxarife", "auditor"],
+    titulo: "Entradas e Saídas",
     disponivel: false,
   },
-  {
-    titulo: "Fornecedores",
-    rota: "/fornecedores",
-    icone: Truck,
-    papeis: ["administrador", "agente_compras", "auditor"],
-  },
-  {
-    titulo: "PCA - Plano de Contratações",
-    rota: "/pca",
-    icone: ClipboardList,
-    papeis: ["administrador", "agente_compras", "auditor"],
-  },
-  {
-    titulo: "Contratos",
-    rota: "/contratos",
+  "/fornecedores": { icone: Truck, titulo: "Fornecedores" },
+  "/pca": { icone: ClipboardList, titulo: "PCA - Plano de Contratações" },
+  "/contratos": { icone: FileSignature, titulo: "Contratos" },
+  "/catalogo-produtos": {
     icone: FileSignature,
-    papeis: ["administrador", "agente_compras", "auditor"],
-  },
-  {
     titulo: "Catálogo de Produtos",
-    rota: "/catalogo-produtos",
-    icone: FileSignature,
-    papeis: ["administrador", "agente_compras", "auditor"],
   },
-  {
-    titulo: "Atas de Registro de Preço",
-    rota: "/atas",
+  "/atas": {
     icone: FileText,
-    papeis: ["administrador", "agente_compras", "auditor"],
+    titulo: "Atas de Registro de Preço",
     disponivel: false,
   },
-  {
-    titulo: "Licitações",
-    rota: "/licitacoes",
+  "/licitacoes": {
     icone: Gavel,
-    papeis: ["administrador", "agente_compras", "auditor"],
+    titulo: "Licitações",
     disponivel: false,
   },
-  {
-    titulo: "CIP - Inadimplência",
-    rota: "/cip",
-    icone: Percent,
-    papeis: ["administrador", "agente_compras", "auditor"],
-  },
-  {
-    titulo: "Cadastros Básicos",
-    rota: "/cadastros-basicos",
-    icone: Database,
-    papeis: ["administrador"],
-  },
-  {
-    titulo: "Usuários e Perfis",
-    rota: "/usuarios",
-    icone: Users,
-    papeis: ["administrador"],
-  },
-  {
-    titulo: "Auditoria",
-    rota: "/auditoria",
+  "/cip": { icone: Percent, titulo: "CIP - Inadimplência" },
+  "/cadastros-basicos": { icone: Database, titulo: "Cadastros Básicos" },
+  "/usuarios": { icone: Users, titulo: "Usuários e Perfis" },
+  "/auditoria": {
     icone: ScrollText,
-    papeis: ["administrador", "auditor"],
+    titulo: "Auditoria",
     disponivel: false,
   },
-];
+};
 
 function iniciaisPerfil(nome: string) {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
@@ -145,41 +86,38 @@ function iniciaisPerfil(nome: string) {
 }
 
 function itensVisiveis(
-  papeis: Papel[],
-  nivelDaRota: (rota: string) => NivelAcesso | null,
-  matrizCarregada: boolean,
+  modulos: { id: string; titulo: string; rota: string | null }[],
+  nivelDoModulo: (moduloId: string) => NivelAcesso | null,
 ) {
-  return ITENS_MENU.filter((item) => {
-    // A matriz de permissoes (modulos_sistema x permissoes_modulo) e a fonte
-    // de verdade do menu: se o modulo existe na matriz, o item so aparece
-    // quando o usuario tem nivel diferente de "nenhum" na rota.
-    // Modulos que ainda nao existem na matriz seguem a lista de papeis.
-    const nivel = nivelDaRota(item.rota);
-    // Com a matriz de permissoes carregada, ela e a fonte de verdade: o item
-    // do menu so aparece quando o usuario tem nivel diferente de "nenhum"
-    // na rota. Sem matriz (ainda carregando), vale a lista de papeis como
-    // fallback provisorio.
-    const permitido =
-      nivel === null
-        ? !matrizCarregada &&
-          (!item.papeis || item.papeis.some((papel) => papeis.includes(papel)))
-        : nivel !== "nenhum";
-    if (!permitido) return false;
-    return true;
-  });
+  return modulos
+    .filter((modulo) => Boolean(modulo.rota))
+    .map((modulo) => {
+      const rota = modulo.rota as string;
+      const metadados = METADADOS_ROTA[rota];
+      return {
+        titulo: metadados?.titulo ?? modulo.titulo,
+        rota,
+        icone: metadados?.icone ?? FileText,
+        disponivel: metadados?.disponivel === false,
+        nivel: nivelDoModulo(modulo.id),
+      };
+    })
+    .filter((item) => item.nivel !== null && item.nivel !== "nenhum");
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const { perfil, papeis, sair } = useAuth();
+  const { perfil, sair } = useAuth();
   const navegar = useNavigate();
   const [menuAberto, setMenuAberto] = useState(false);
   const [perfilExpandido, setPerfilExpandido] = useState(false);
   const [ajudaAberta, setAjudaAberta] = useState(false);
   const { toast } = useToast();
   const { naoLidas } = useNotificacoes();
-  const { nivelDaRota, modulos, carregando } = useAcessos();
+  const { nivelDoModulo, modulos } = useAcessos();
 
-  const itens = itensVisiveis(papeis, nivelDaRota, !carregando && modulos.length > 0);
+  // O menu vem dos modulos cadastrados no banco: cada item aparece somente
+  // quando o usuario tem permissao (nivel diferente de "nenhum") no modulo.
+  const itens = itensVisiveis(modulos, nivelDoModulo);
 
   const conteudoMenu = (fechar: () => void) => (
     <nav className="flex flex-col gap-1 p-3">

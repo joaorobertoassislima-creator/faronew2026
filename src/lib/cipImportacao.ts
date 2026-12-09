@@ -449,10 +449,13 @@ export async function salvarImportacaoCip(
  */
 export async function carregarRegistrosCip(
   importacaoId: string,
+  totalEsperado?: number,
+  aoProgredir?: (carregados: number, total: number) => void,
 ): Promise<Record<string, string>[]> {
   const pagina = 1000;
   const registros: Record<string, string>[] = [];
   let inicio = 0;
+  const total = totalEsperado && totalEsperado > 0 ? totalEsperado : 0;
 
   for (;;) {
     const { data, error } = await supabase
@@ -466,6 +469,8 @@ export async function carregarRegistrosCip(
 
     const lote = (data ?? []) as { dados: Record<string, string> }[];
     registros.push(...lote.map((item) => item.dados));
+
+    aoProgredir?.(registros.length, total || registros.length);
 
     if (lote.length < pagina) break;
     inicio += pagina;

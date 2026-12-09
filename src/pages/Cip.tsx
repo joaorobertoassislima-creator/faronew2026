@@ -220,6 +220,8 @@ export default function Cip() {
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   const [registros, setRegistros] = useState<Record<string, string>[]>([]);
   const [carregandoRegistros, setCarregandoRegistros] = useState(false);
+  /** Percentual (0 a 100) do carregamento dos registros da importação. */
+  const [progresso, setProgresso] = useState(0);
 
   const [periodo, setPeriodo] = useState("todos");
   const [situacao, setSituacao] = useState("todos");
@@ -268,9 +270,21 @@ export default function Cip() {
     }
 
     setCarregandoRegistros(true);
-    void carregarRegistrosCip(selecionada.id)
+    setProgresso(0);
+    void carregarRegistrosCip(
+      selecionada.id,
+      selecionada.total_linhas,
+      (carregados, total) => {
+        if (cancelado) return;
+        const percentual = total > 0 ? Math.min(100, Math.round((carregados / total) * 100)) : 0;
+        setProgresso(percentual);
+      },
+    )
       .then((dados) => {
-        if (!cancelado) setRegistros(dados);
+        if (!cancelado) {
+          setRegistros(dados);
+          setProgresso(100);
+        }
       })
       .catch((erro) => {
         if (!cancelado) {
@@ -619,7 +633,7 @@ export default function Cip() {
           {carregandoRegistros ? (
             <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin" />
-              Carregando registros da importação...
+              Preparando os registros...
             </div>
           ) : registros.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
@@ -726,6 +740,34 @@ export default function Cip() {
           )}
         </CardContent>
       </Card>
+
+      {carregandoRegistros && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
+          <Card className="w-full max-w-md shadow-lg">
+            <CardContent className="space-y-4 p-6">
+              <div className="flex items-center gap-3">
+                <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                <div>
+                  <p className="text-base font-semibold">Carregando Registros</p>
+                  <p className="text-sm text-muted-foreground">
+                    Lendo os registros da importação, isso pode levar alguns instantes.
+                  </p>
+                </div>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
+                  style={{ width: `${progresso}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Progresso</span>
+                <span className="font-semibold tabular-nums">{progresso}%</span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <ModalDetalheCip
         aberto={grupoAberto !== null}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Eye,
   KeyRound,
   Loader2,
   Pencil,
@@ -18,7 +19,17 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import ModalUsuario, { type FormularioUsuario } from "@/components/usuarios/ModalUsuario";
 import ModalRedefinirSenha from "@/components/usuarios/ModalRedefinirSenha";
+import MatrizPermissoes from "@/components/usuarios/MatrizPermissoes";
+import ModalAcessosUsuario from "@/components/usuarios/ModalAcessosUsuario";
 import { PAPEIS, type Papel, useAuth } from "@/lib/auth";
+import {
+  listarAcessosUsuario,
+  listarMatriz,
+  salvarPermissao,
+  type AcessoUsuario,
+  type LinhaMatriz,
+  type NivelAcesso,
+} from "@/lib/permissoes";
 import {
   alterarStatusUsuario,
   atualizarUsuario,
@@ -35,7 +46,7 @@ import {
   type UsuarioSistema,
 } from "@/lib/usuarios";
 
-type Aba = "usuarios" | "papeis";
+type Aba = "usuarios" | "papeis" | "matriz";
 
 function formatarData(valor: string | null): string {
   if (!valor) return "-";
@@ -57,6 +68,12 @@ export default function Usuarios() {
   const [usuarios, setUsuarios] = useState<UsuarioSistema[]>([]);
   const [permissoes, setPermissoes] = useState<PermissaoTabela[]>([]);
   const [departamentos, setDepartamentos] = useState<DepartamentoSimples[]>([]);
+  const [matriz, setMatriz] = useState<LinhaMatriz[]>([]);
+  const [salvandoMatriz, setSalvandoMatriz] = useState(false);
+
+  const [usuarioAcessos, setUsuarioAcessos] = useState<UsuarioSistema | null>(null);
+  const [acessosDoUsuario, setAcessosDoUsuario] = useState<AcessoUsuario[]>([]);
+  const [carregandoAcessos, setCarregandoAcessos] = useState(false);
 
   const [busca, setBusca] = useState("");
   const [filtroPapel, setFiltroPapel] = useState<Papel | "todos">("todos");
@@ -71,11 +88,12 @@ export default function Usuarios() {
 
     // Cada consulta é tratada por conta própria: uma falha em permissões ou
     // departamentos não pode impedir a exibição da lista de usuários.
-    const [resultadoUsuarios, resultadoPermissoes, resultadoDepartamentos] =
+    const [resultadoUsuarios, resultadoPermissoes, resultadoDepartamentos, resultadoMatriz] =
       await Promise.allSettled([
         listarUsuarios(),
         listarPermissoes(),
         listarDepartamentos(),
+        listarMatriz(),
       ]);
 
     if (resultadoUsuarios.status === "fulfilled") {
@@ -109,6 +127,18 @@ export default function Usuarios() {
         resultadoDepartamentos.reason instanceof Error
           ? resultadoDepartamentos.reason.message
           : "Não foi possível carregar os departamentos.",
+        "erro",
+      );
+    }
+
+    if (resultadoMatriz.status === "fulfilled") {
+      setMatriz(resultadoMatriz.value);
+    } else {
+      setMatriz([]);
+      toast(
+        resultadoMatriz.reason instanceof Error
+          ? resultadoMatriz.reason.message
+          : "Não foi possível carregar a matriz de acessos.",
         "erro",
       );
     }
@@ -198,6 +228,48 @@ export default function Usuarios() {
     await carregar();
   }
 
+  async function salvarNivelPermissao(
+    moduloId: string,
+    papel: Papel,
+    nivel: NivelAcesso,
+  ): Promise<void> {
+    setSalvandoMatriz(true);
+    const problema = await salvarPermissao(moduloId, papel, nivel);
+    setSalvandoMatriz(false);
+
+    if (problema) {
+      toast(problema, "erro");
+      return;
+    }
+
+    setMatriz((atual) =>
+      atual.map((modulo) =>
+        modulo.id === moduloId
+          ? { ...modulo, niveis: { ...modulo.niveis, [papel]: nivel } }
+          : modulo,
+      ),
+    );
+    toast("Permissão aplicada no sistema.");
+  }
+
+  async function abrirAcessos(alvo: UsuarioSistema): Promise<void> {
+    setUsuarioAcessos(alvo);
+    setAcessosDoUsuario([]);
+    setCarregandoAcessos(true);
+
+    try {
+      const acessos = await listarAcessosUsuario(alvo.id, alvo.papeis);
+      setAcessosDoUsuario(acessos);
+    } catch (erro) {
+      toast(
+        erro instanceof Error ? erro.message : "Não foi possível calcular os acessos.",
+        "erro",
+      );
+    } finally {
+      setCarregandoAcessos(false);
+    }
+  }
+
   async function redefinirSenha(senha: string) {
     if (!usuarioDaSenha) return;
     const problema = await redefinirSenhaUsuario(usuarioDaSenha.id, senha);
@@ -271,6 +343,18 @@ export default function Usuarios() {
         >
           <ShieldCheck className="h-4 w-4" />
           Papéis e permissões
+        </button>
+        <button
+          type="button"
+          onClick={() => setAba("matriz")}
+          className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+            aba === "matriz"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <KeyRound className="h-4 w-4" />
+          Matriz de acessos
         </button>
       </div>
 
@@ -358,6 +442,14 @@ export default function Usuarios() {
                             <Button
                               variant="ghost"
                               size="icon"
+                              title="Ver acessos do usuário"
+                              onClick={() => void abrirAcessos(item)}
+                            >
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
                               title="Editar usuário"
                               onClick={() => {
                                 setUsuarioEmEdicao(item);
@@ -404,7 +496,7 @@ export default function Usuarios() {
             </p>
           </CardContent>
         </Card>
-      ) : (
+      ) : aba === "papeis" ? (
         <div className="space-y-6">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {PAPEIS.map((papel) => (
@@ -481,6 +573,12 @@ export default function Usuarios() {
             </CardContent>
           </Card>
         </div>
+      ) : (
+        <MatrizPermissoes
+          matriz={matriz}
+          aoSalvar={salvarNivelPermissao}
+          salvando={salvandoMatriz}
+        />
       )}
 
       <ModalUsuario
@@ -502,6 +600,18 @@ export default function Usuarios() {
         }}
         aoConfirmar={redefinirSenha}
         nomeUsuario={usuarioDaSenha?.nome ?? ""}
+      />
+
+      <ModalAcessosUsuario
+        aberto={Boolean(usuarioAcessos)}
+        aoFechar={() => {
+          setUsuarioAcessos(null);
+          setAcessosDoUsuario([]);
+        }}
+        nomeUsuario={usuarioAcessos?.nome ?? ""}
+        papeis={usuarioAcessos?.papeis ?? []}
+        acessos={acessosDoUsuario}
+        carregando={carregandoAcessos}
       />
     </div>
   );

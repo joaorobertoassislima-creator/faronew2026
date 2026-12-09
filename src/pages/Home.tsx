@@ -5,6 +5,7 @@ import {
   FileSignature,
   FileText,
   Gavel,
+  Percent,
   ScrollText,
   Truck,
   Users,
@@ -68,6 +69,14 @@ const ATALHOS: Atalho[] = [
     icone: Gavel,
     rota: "/licitacoes",
     papeis: ["administrador", "agente_compras", "auditor"],
+  },
+  {
+    titulo: "CIP - Inadimplência",
+    descricao: "Acompanhamento de fornecedores e contratos inadimplentes.",
+    icone: Percent,
+    rota: "/cip",
+    papeis: ["administrador", "agente_compras", "auditor"],
+    disponivel: true,
   },
   {
     titulo: "Usuários e Perfis",

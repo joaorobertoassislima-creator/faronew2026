@@ -15,6 +15,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import { useAcessos } from "@/lib/acessos";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -62,10 +63,13 @@ interface Contagens {
 
 export default function PCA() {
   const { papeis } = useAuth();
+  // Os papéis seguem válidos para exibição; a edição usa a matriz de acessos.
+  void papeis;
   const { toast } = useToast();
   const navegar = useNavigate();
-  const podeEditar =
-    papeis.includes("administrador") || papeis.includes("agente_compras");
+  const { podeEditarModulo } = useAcessos();
+  // A permissao de edicao vem da matriz de acessos (modulo x papel).
+  const podeEditar = podeEditarModulo("pca");
 
   const [catalogos, setCatalogos] = useState<CatalogoPCA[]>([]);
   const [contagens, setContagens] = useState<Record<string, Contagens>>({});

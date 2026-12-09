@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth, type Papel } from "@/lib/auth";
+import { useAcessos, type NivelAcesso } from "@/lib/acessos";
 import { useNotificacoes } from "@/lib/notificacoesContexto";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -143,10 +144,18 @@ function iniciaisPerfil(nome: string) {
   return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
 }
 
-function itensVisiveis(papeis: Papel[]) {
-  return ITENS_MENU.filter(
-    (item) => !item.papeis || item.papeis.some((papel) => papeis.includes(papel)),
-  );
+function itensVisiveis(
+  papeis: Papel[],
+  nivelDaRota: (rota: string) => NivelAcesso | null,
+) {
+  return ITENS_MENU.filter((item) => {
+    // A matriz de permissoes (modulos_sistema x permissoes_modulo) e a fonte
+    // de verdade: quando existe nivel configurado para a rota, ele define o
+    // acesso a pagina. Modulos ainda sem configuracao seguem a lista de papeis.
+    const nivel = nivelDaRota(item.rota);
+    if (nivel !== null) return nivel !== "nenhum";
+    return !item.papeis || item.papeis.some((papel) => papeis.includes(papel));
+  });
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -157,8 +166,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const [ajudaAberta, setAjudaAberta] = useState(false);
   const { toast } = useToast();
   const { naoLidas } = useNotificacoes();
+  const { nivelDaRota } = useAcessos();
 
-  const itens = itensVisiveis(papeis);
+  const itens = itensVisiveis(papeis, nivelDaRota);
 
   const conteudoMenu = (fechar: () => void) => (
     <nav className="flex flex-col gap-1 p-3">

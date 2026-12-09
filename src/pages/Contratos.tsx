@@ -14,6 +14,7 @@ import {
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import { useAcessos } from "@/lib/acessos";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -76,11 +77,14 @@ const FORMULARIO_VAZIO: Formulario = {
 
 export default function Contratos() {
   const { papeis } = useAuth();
+  // Os papéis seguem válidos para exibição; a edição usa a matriz de acessos.
+  void papeis;
   const navegar = useNavigate();
   const [parametros, setParametros] = useSearchParams();
   const idParaEditar = parametros.get("editar");
-  const podeEditar =
-    papeis.includes("administrador") || papeis.includes("agente_compras");
+  const { podeEditarModulo } = useAcessos();
+  // A permissao de edicao vem da matriz de acessos (modulo x papel).
+  const podeEditar = podeEditarModulo("contratos");
 
   const [contratos, setContratos] = useState<Contrato[]>([]);
   const [carregando, setCarregando] = useState(true);

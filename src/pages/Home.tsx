@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth, type Papel } from "@/lib/auth";
+import { useAcessos } from "@/lib/acessos";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatarData } from "@/lib/format";
 import { useAvisoToast } from "@/lib/avisos";
@@ -96,13 +97,18 @@ const ATALHOS: Atalho[] = [
 
 export default function Home() {
   const { perfil, papeis, erroPerfil } = useAuth();
+  const { nivelDaRota } = useAcessos();
   const hoje = formatarData(new Date());
 
   useAvisoToast(erroPerfil, "erro");
 
-  const atalhos = ATALHOS.filter((atalho) =>
-    atalho.papeis.some((papel) => papeis.includes(papel)),
-  );
+  // Os atalhos seguem a matriz de permissoes; quando o modulo ainda nao tem
+  // configuracao, vale a lista de papeis do atalho.
+  const atalhos = ATALHOS.filter((atalho) => {
+    const nivel = nivelDaRota(atalho.rota);
+    if (nivel !== null) return nivel !== "nenhum";
+    return atalho.papeis.some((papel) => papeis.includes(papel));
+  });
 
   return (
     <div className="space-y-6">

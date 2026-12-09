@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "@/lib/auth";
+import { AcessosProvider } from "@/lib/acessos";
 import { inicializarSupabase } from "@/lib/supabase";
 import "./index.css";
 
@@ -21,7 +22,9 @@ async function iniciar() {
     <React.StrictMode>
       <BrowserRouter>
         <AuthProvider>
-          <App />
+          <AcessosProvider>
+            <App />
+          </AcessosProvider>
         </AuthProvider>
       </BrowserRouter>
     </React.StrictMode>,

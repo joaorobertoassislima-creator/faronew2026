@@ -1,28 +1,179 @@
-import { useState } from "react";
-import { FileWarning, Filter, Loader2, Percent, Search, Wallet } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  FileWarning,
+  Filter,
+  Loader2,
+  Percent,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { formatarMoeda } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/components/ui/toast";
+import ImportadorCip from "@/components/cip/ImportadorCip";
+import {
+  colunaPorPapel,
+  dataIso,
+  listarImportacoesCip,
+  removerImportacaoCip,
+  type ImportacaoCip,
+  valorNumerico,
+} from "@/lib/cipImportacao";
+import { formatarDataISO, formatarMoeda } from "@/lib/format";
+
+/** Formata CNPJ/CPF sem formatação para exibição em tabela. */
+function formatarDocumento(valor: string): string {
+  const digitos = valor.replace(/\D/g, "");
+  if (digitos.length === 14) {
+    return `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`;
+  }
+  if (digitos.length === 11) {
+    return `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}`;
+  }
+  return valor;
+}
+
+/** Informa se a situação indica registro quitado. */
+function situacaoQuitada(valor: string): boolean {
+  return /liquid|quitado|pago|cancelad/i.test(valor ?? "");
+}
 
 /**
  * CIP - Inadimplência
  *
- * Página inicial do módulo. A estrutura (filtros, indicadores e listagem)
- * já está pronta; a origem dos dados de inadimplência será conectada
- * posteriormente.
+ * Os registros chegam por importação de CSV: o arquivo é lido de forma
+ * genérica (primeira linha = campos, demais linhas = dados) e os indicadores
+ * são calculados a partir dos dados importados.
  */
 export default function Cip() {
+  const { toast } = useToast();
+
+  const [importacoes, setImportacoes] = useState<ImportacaoCip[]>([]);
+  const [selecionadaId, setSelecionadaId] = useState<string>("");
+  const [carregando, setCarregando] = useState(true);
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
+
   const [termo, setTermo] = useState("");
   const [periodo, setPeriodo] = useState("todos");
   const [situacao, setSituacao] = useState("todos");
-  const [consultando, setConsultando] = useState(false);
 
-  function consultar() {
-    setConsultando(true);
-    window.setTimeout(() => setConsultando(false), 600);
+  const carregar = useCallback(async () => {
+    try {
+      const dados = await listarImportacoesCip();
+      setImportacoes(dados);
+      setSelecionadaId((atual) =>
+        atual && dados.some((item) => item.id === atual) ? atual : (dados[0]?.id ?? ""),
+      );
+      setErroCarga(null);
+    } catch (erro) {
+      setErroCarga(erro instanceof Error ? erro.message : "Falha ao carregar as importações.");
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+
+  const selecionada = useMemo(
+    () => importacoes.find((item) => item.id === selecionadaId) ?? importacoes[0] ?? null,
+    [importacoes, selecionadaId],
+  );
+
+  const cabecalhos = selecionada?.cabecalhos ?? [];
+  const registros = selecionada?.linhas ?? [];
+
+  const colunaValor = colunaPorPapel(cabecalhos, "valor");
+  const colunaVencimento = colunaPorPapel(cabecalhos, "vencimento");
+  const colunaSituacao = colunaPorPapel(cabecalhos, "situacao");
+
+  const filtrados = useMemo(() => {
+    const busca = termo.trim().toLowerCase();
+    const limite =
+      periodo === "todos" ? null : new Date(Date.now() - Number(periodo) * 86400000);
+
+    return registros.filter((registro) => {
+      if (busca) {
+        const texto = Object.values(registro).join(" ").toLowerCase();
+        if (!texto.includes(busca)) return false;
+      }
+
+      if (limite && colunaVencimento) {
+        const vencimento = dataIso(registro[colunaVencimento.chave] ?? "");
+        if (!vencimento) return false;
+        if (new Date(`${vencimento}T23:59:59`) < limite) return false;
+      }
+
+      if (situacao !== "todos" && colunaSituacao) {
+        const texto = (registro[colunaSituacao.chave] ?? "").toLowerCase();
+        const quitada = situacaoQuitada(texto);
+        if (situacao === "aberto" && quitada) return false;
+        if (situacao === "vencido" && !/vencid/i.test(texto)) return false;
+        if (situacao === "quitado" && !quitada) return false;
+      }
+
+      return true;
+    });
+  }, [registros, termo, periodo, situacao, colunaVencimento, colunaSituacao]);
+
+  const indicadores = useMemo(() => {
+    let total = 0;
+    let emAberto = 0;
+    let inadimplentes = 0;
+
+    for (const registro of filtrados) {
+      const valor = colunaValor ? valorNumerico(registro[colunaValor.chave] ?? "") ?? 0 : 0;
+      total += valor;
+
+      const textoSituacao = colunaSituacao ? (registro[colunaSituacao.chave] ?? "") : "";
+      const quitada = situacaoQuitada(textoSituacao);
+      const vencimento = colunaVencimento ? dataIso(registro[colunaVencimento.chave] ?? "") : null;
+      const atrasado = vencimento ? new Date(`${vencimento}T23:59:59`) < new Date() : false;
+
+      if (!quitada || atrasado) {
+        inadimplentes += 1;
+        emAberto += valor;
+      }
+    }
+
+    const indice = total > 0 ? (emAberto / total) * 100 : 0;
+    return { total, emAberto, inadimplentes, indice };
+  }, [filtrados, colunaValor, colunaSituacao, colunaVencimento]);
+
+  const excluir = useCallback(
+    async (id: string) => {
+      const erro = await removerImportacaoCip(id);
+      if (erro) {
+        toast(erro, "erro");
+        return;
+      }
+      toast("Importação removida", "sucesso");
+      await carregar();
+    },
+    [carregar, toast],
+  );
+
+  function formatarCelula(chave: string, valor: string, tipo: string): string {
+    if (tipo === "moeda") {
+      const numero = valorNumerico(valor);
+      return numero === null ? valor || "—" : formatarMoeda(numero);
+    }
+    if (tipo === "data") {
+      const iso = dataIso(valor);
+      return iso ? formatarDataISO(iso) : valor || "—";
+    }
+    if (tipo === "documento") return valor ? formatarDocumento(valor) : "—";
+    if (tipo === "numero") {
+      const numero = valorNumerico(valor);
+      return numero === null ? valor || "—" : numero.toLocaleString("pt-BR");
+    }
+    return valor || "—";
   }
 
   return (
@@ -34,15 +185,45 @@ export default function Cip() {
             Acompanhamento de fornecedores e contratos em situação de inadimplência.
           </p>
         </div>
-        <Button onClick={consultar} disabled={consultando}>
-          {consultando ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Search className="h-4 w-4" />
-          )}
-          Consultar
-        </Button>
+        {carregando && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       </div>
+
+      <ImportadorCip onImportado={carregar} />
+
+      {erroCarga && (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{erroCarga}</p>
+        </div>
+      )}
+
+      {importacoes.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Importações realizadas</CardTitle>
+            <CardDescription>Escolha o arquivo carregado que deve ser exibido abaixo.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Select value={selecionadaId} onChange={(evento) => setSelecionadaId(evento.target.value)}>
+              {importacoes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.nome_arquivo} · {item.total_linhas} linha(s) ·{" "}
+                  {formatarDataISO(item.criado_em)}
+                </option>
+              ))}
+            </Select>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => selecionadaId && void excluir(selecionadaId)}
+              disabled={!selecionadaId}
+            >
+              <Trash2 className="h-4 w-4" />
+              Remover importação
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -106,7 +287,7 @@ export default function Cip() {
               <p className="text-xs uppercase tracking-wide text-muted-foreground">
                 Total em aberto
               </p>
-              <p className="text-lg font-semibold">{formatarMoeda(0)}</p>
+              <p className="text-lg font-semibold">{formatarMoeda(indicadores.emAberto)}</p>
             </div>
           </CardContent>
         </Card>
@@ -120,7 +301,7 @@ export default function Cip() {
               <p className="text-xs uppercase tracking-wide text-muted-foreground">
                 Registros inadimplentes
               </p>
-              <p className="text-lg font-semibold">0</p>
+              <p className="text-lg font-semibold">{indicadores.inadimplentes}</p>
             </div>
           </CardContent>
         </Card>
@@ -134,7 +315,13 @@ export default function Cip() {
               <p className="text-xs uppercase tracking-wide text-muted-foreground">
                 Índice de inadimplência
               </p>
-              <p className="text-lg font-semibold">0,00%</p>
+              <p className="text-lg font-semibold">
+                {indicadores.indice.toLocaleString("pt-BR", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+                %
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -144,20 +331,60 @@ export default function Cip() {
         <CardHeader>
           <CardTitle className="text-base">Registros</CardTitle>
           <CardDescription>
-            A listação de inadimplências será exibida aqui após a consulta.
+            {selecionada
+              ? `Dados importados de ${selecionada.nome_arquivo}.`
+              : "Importe um arquivo CSV para listar as inadimplências."}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col items-center gap-2 py-10 text-center">
-            <FileWarning className="h-8 w-8 text-muted-foreground/60" />
-            <p className="text-sm text-muted-foreground">
-              Nenhum registro encontrado.
-            </p>
-            <p className="max-w-md text-xs text-muted-foreground/80">
-              O módulo está em construção: em breve os dados de inadimplência
-              poderão ser consultados e exportados.
-            </p>
-          </div>
+          {registros.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-10 text-center">
+              <FileWarning className="h-8 w-8 text-muted-foreground/60" />
+              <p className="text-sm text-muted-foreground">Nenhum registro encontrado.</p>
+              <p className="max-w-md text-xs text-muted-foreground/80">
+                Envie um arquivo CSV com a primeira linha contendo os campos e as demais linhas
+                os dados. O importador detecta o separador, os tipos e o papel de cada campo.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <Badge variant="outline">{filtrados.length} de {registros.length} registro(s)</Badge>
+                <span>Total carregado: {formatarMoeda(indicadores.total)}</span>
+              </div>
+              <div className="max-h-[480px] overflow-auto rounded-md border border-border">
+                <table className="w-full text-left text-sm">
+                  <thead className="sticky top-0 bg-muted/50">
+                    <tr>
+                      {cabecalhos.map((coluna) => (
+                        <th key={coluna.chave} className="whitespace-nowrap px-3 py-2 font-medium">
+                          {coluna.rotulo}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtrados.map((registro, indice) => (
+                      <tr key={indice} className="border-t border-border">
+                        {cabecalhos.map((coluna) => (
+                          <td
+                            key={coluna.chave}
+                            className="max-w-[260px] truncate whitespace-nowrap px-3 py-2"
+                          >
+                            {formatarCelula(
+                              coluna.chave,
+                              registro[coluna.chave] ?? "",
+                              coluna.tipo,
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -137,11 +137,11 @@ function useAcessosInterno(): ValorAcessos {
       if (uid) {
         const { data: papeisUsuario } = await supabase
           .from("user_roles")
-          .select("papel")
+          .select("role")
           .eq("user_id", uid);
         setPapeis(
           (papeisUsuario ?? [])
-            .map((linha) => linha.papel as Papel)
+            .map((linha) => linha.role as Papel)
             .filter((papel): papel is Papel => Boolean(papel)),
         );
       } else {

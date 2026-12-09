@@ -20,6 +20,7 @@ import ImportadorCip from "@/components/cip/ImportadorCip";
 import ModalDetalheCip from "@/components/cip/ModalDetalheCip";
 import {
   agruparPorDocumento,
+  carregarRegistrosCip,
   colunaPorPapel,
   dataIso,
   listarImportacoesCip,
@@ -49,6 +50,8 @@ export default function Cip() {
   const [selecionadaId, setSelecionadaId] = useState<string>("");
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const [registros, setRegistros] = useState<Record<string, string>[]>([]);
+  const [carregandoRegistros, setCarregandoRegistros] = useState(false);
 
   const [termo, setTermo] = useState("");
   const [periodo, setPeriodo] = useState("todos");
@@ -80,7 +83,38 @@ export default function Cip() {
   );
 
   const cabecalhos = selecionada?.cabecalhos ?? [];
-  const registros = selecionada?.linhas ?? [];
+
+  /**
+   * As linhas da importação são carregadas sob demanda (em páginas), pois
+   * arquivos grandes têm dezenas de milhares de registros.
+   */
+  useEffect(() => {
+    let cancelado = false;
+
+    if (!selecionada) {
+      setRegistros([]);
+      return;
+    }
+
+    setCarregandoRegistros(true);
+    void carregarRegistrosCip(selecionada.id)
+      .then((dados) => {
+        if (!cancelado) setRegistros(dados);
+      })
+      .catch((erro) => {
+        if (!cancelado) {
+          setRegistros([]);
+          setErroCarga(erro instanceof Error ? erro.message : "Falha ao carregar os registros.");
+        }
+      })
+      .finally(() => {
+        if (!cancelado) setCarregandoRegistros(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [selecionada]);
 
   const colunaValor = colunaPorPapel(cabecalhos, "valor");
   const colunaVencimento = colunaPorPapel(cabecalhos, "vencimento");
@@ -364,7 +398,12 @@ export default function Cip() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {registros.length === 0 ? (
+          {carregandoRegistros ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Carregando registros da importação...
+            </div>
+          ) : registros.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <FileWarning className="h-8 w-8 text-muted-foreground/60" />
               <p className="text-sm text-muted-foreground">Nenhum registro encontrado.</p>

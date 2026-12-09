@@ -54,6 +54,7 @@ export default function ImportadorCip({ onImportado }: ImportadorCipProps) {
   const [analise, setAnalise] = useState<AnaliseCip | null>(null);
   const [cabecalhos, setCabecalhos] = useState<ColunaCip[]>([]);
   const [processando, setProcessando] = useState(false);
+  const [progresso, setProgresso] = useState<{ enviados: number; total: number } | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [concluido, setConcluido] = useState(false);
 
@@ -121,12 +122,15 @@ export default function ImportadorCip({ onImportado }: ImportadorCipProps) {
       return;
     }
     setProcessando(true);
+    setProgresso(null);
     const { dados, erro } = await salvarImportacaoCip(
       nomeArquivo,
       cabecalhos,
       analise.linhas,
+      (enviados, total) => setProgresso({ enviados, total }),
     );
     setProcessando(false);
+    setProgresso(null);
 
     if (erro || !dados) {
       toast(erro ?? "Falha ao gravar a importação", "erro");
@@ -364,6 +368,13 @@ export default function ImportadorCip({ onImportado }: ImportadorCipProps) {
             )}
             {processando ? "Importando..." : "Importar dados"}
           </Button>
+          {progresso && (
+            <span className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Gravando {progresso.enviados.toLocaleString("pt-BR")} de{" "}
+              {progresso.total.toLocaleString("pt-BR")} linha(s)...
+            </span>
+          )}
           <Button variant="outline" onClick={baixarModelo}>
             <Download className="h-4 w-4" />
             Baixar modelo CSV

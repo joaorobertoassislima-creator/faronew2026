@@ -438,6 +438,12 @@ export function formatarDocumento(valor: string): string {
  * (valor, documento) e o tipo inferido da coluna.
  */
 export function formatarCelulaCip(valor: string, tipo: TipoColuna, papel: PapelColuna): string {
+  // Campos de identificação (parcela, referência, instalação e conta do
+  // contrato) são exibidos exatamente como vieram do arquivo, sem separador
+  // de milhar ou qualquer outra máscara.
+  if (papel === "parcela" || papel === "nota" || papel === "instalacao" || papel === "contrato") {
+    return valor || "—";
+  }
   if (papel === "valor") {
     const numero = valorNumerico(valor);
     return numero === null ? valor || "—" : formatarMoeda(numero);

@@ -44,6 +44,35 @@ export const EVENTO_PERMISSOES_ATUALIZADAS = "faro:permissoes-atualizadas";
  */
 export const ROTAS_PESSOAIS = ["/perfil", "/notificacoes"];
 
+/**
+ * Rotas que ja possuem pagina implementada no sistema. E a fonte unica de
+ * verdade para saber se um modulo do menu fica ativo (clicavel) ou marcado
+ * como "em breve". Sub-rotas (ex.: "/pca/12/itens") herdam o modulo base.
+ */
+export const ROTAS_IMPLEMENTADAS = new Set([
+  "/",
+  "/requisicoes",
+  "/almoxarife",
+  "/estoque",
+  "/entradas",
+  "/fornecedores",
+  "/catalogo-produtos",
+  "/contratos",
+  "/pca",
+  "/cip",
+  "/cadastros-basicos",
+  "/usuarios",
+]);
+
+/** Informa se a rota (ou sua rota base) possui pagina implementada. */
+export function rotaImplementada(rota: string): boolean {
+  const alvo = normalizarRota(rota);
+  if (ROTAS_IMPLEMENTADAS.has(alvo)) return true;
+  return [...ROTAS_IMPLEMENTADAS].some(
+    (base) => base !== "/" && alvo.startsWith(`${base}/`),
+  );
+}
+
 function ehRotaPessoal(rota: string): boolean {
   const alvo = normalizarRota(rota);
   return ROTAS_PESSOAIS.some((item) => normalizarRota(item) === alvo);

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
-import { useAcessos, type NivelAcesso } from "@/lib/acessos";
+import { useAcessos, rotaImplementada, type NivelAcesso } from "@/lib/acessos";
 import { useNotificacoes } from "@/lib/notificacoesContexto";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ import ModalAjuda from "@/components/layout/ModalAjuda";
  */
 const METADADOS_ROTA: Record<
   string,
-  { icone: typeof HomeIcon; titulo: string; disponivel?: boolean }
+  { icone: typeof HomeIcon; titulo: string }
 > = {
   "/": { icone: HomeIcon, titulo: "Início" },
   "/requisicoes": { icone: ClipboardList, titulo: "Requisições" },
@@ -49,7 +49,6 @@ const METADADOS_ROTA: Record<
   "/movimentacoes": {
     icone: Package,
     titulo: "Entradas e Saídas",
-    disponivel: false,
   },
   "/fornecedores": { icone: Truck, titulo: "Fornecedores" },
   "/pca": { icone: ClipboardList, titulo: "PCA - Plano de Contratações" },
@@ -61,12 +60,10 @@ const METADADOS_ROTA: Record<
   "/atas": {
     icone: FileText,
     titulo: "Atas de Registro de Preço",
-    disponivel: false,
   },
   "/licitacoes": {
     icone: Gavel,
     titulo: "Licitações",
-    disponivel: false,
   },
   "/cip": { icone: Percent, titulo: "CIP - Inadimplência" },
   "/cadastros-basicos": { icone: Database, titulo: "Cadastros Básicos" },
@@ -74,7 +71,6 @@ const METADADOS_ROTA: Record<
   "/auditoria": {
     icone: ScrollText,
     titulo: "Auditoria",
-    disponivel: false,
   },
 };
 
@@ -98,7 +94,9 @@ function itensVisiveis(
         titulo: metadados?.titulo ?? modulo.titulo,
         rota,
         icone: metadados?.icone ?? FileText,
-        disponivel: metadados?.disponivel === false,
+        // Um modulo so fica clicavel quando a rota tem pagina implementada
+        // (fonte unica: rotaImplementada em src/lib/acessos.tsx).
+        disponivel: rotaImplementada(rota),
         nivel: nivelDoModulo(modulo.id),
       };
     })
@@ -129,7 +127,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <span
               key={item.rota}
               className="flex cursor-not-allowed items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground/60"
-              title="Módulo em construção"
+              title="Módulo ainda não disponível"
             >
               <Icone className="h-4 w-4 shrink-0" />
               <span className="flex-1 truncate">{item.titulo}</span>

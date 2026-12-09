@@ -147,14 +147,25 @@ function iniciaisPerfil(nome: string) {
 function itensVisiveis(
   papeis: Papel[],
   nivelDaRota: (rota: string) => NivelAcesso | null,
+  matrizCarregada: boolean,
 ) {
   return ITENS_MENU.filter((item) => {
     // A matriz de permissoes (modulos_sistema x permissoes_modulo) e a fonte
-    // de verdade: quando existe nivel configurado para a rota, ele define o
-    // acesso a pagina. Modulos ainda sem configuracao seguem a lista de papeis.
+    // de verdade do menu: se o modulo existe na matriz, o item so aparece
+    // quando o usuario tem nivel diferente de "nenhum" na rota.
+    // Modulos que ainda nao existem na matriz seguem a lista de papeis.
     const nivel = nivelDaRota(item.rota);
-    if (nivel !== null) return nivel !== "nenhum";
-    return !item.papeis || item.papeis.some((papel) => papeis.includes(papel));
+    // Com a matriz de permissoes carregada, ela e a fonte de verdade: o item
+    // do menu so aparece quando o usuario tem nivel diferente de "nenhum"
+    // na rota. Sem matriz (ainda carregando), vale a lista de papeis como
+    // fallback provisorio.
+    const permitido =
+      nivel === null
+        ? !matrizCarregada &&
+          (!item.papeis || item.papeis.some((papel) => papeis.includes(papel)))
+        : nivel !== "nenhum";
+    if (!permitido) return false;
+    return true;
   });
 }
 
@@ -166,9 +177,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const [ajudaAberta, setAjudaAberta] = useState(false);
   const { toast } = useToast();
   const { naoLidas } = useNotificacoes();
-  const { nivelDaRota } = useAcessos();
+  const { nivelDaRota, modulos, carregando } = useAcessos();
 
-  const itens = itensVisiveis(papeis, nivelDaRota);
+  const itens = itensVisiveis(papeis, nivelDaRota, !carregando && modulos.length > 0);
 
   const conteudoMenu = (fechar: () => void) => (
     <nav className="flex flex-col gap-1 p-3">

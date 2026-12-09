@@ -45,6 +45,20 @@ function RotaProtegida({ children }: { children: ReactNode }) {
 
   // A matriz de permissoes define quem alcanca cada pagina do sistema.
   if (!podeAcessarRota(local.pathname)) {
+    // Sem acesso nem a pagina inicial, evita redirecionar em laco.
+    if (local.pathname === "/") {
+      return (
+        <AppLayout>
+          <div className="rounded-lg border border-border bg-card p-6">
+            <h1 className="text-lg font-semibold">Acesso não liberado</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Seu usuário não possui permissão para acessar nenhuma área do
+              sistema no momento. Procure o Administrador do SisPatri.
+            </p>
+          </div>
+        </AppLayout>
+      );
+    }
     return <Navigate to="/" replace />;
   }
 

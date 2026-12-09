@@ -4,6 +4,13 @@ import { useAuth } from "@/lib/auth";
 
 export type NivelAcesso = "total" | "operacao" | "consulta" | "nenhum";
 
+/**
+ * Evento disparado quando a matriz de permissoes muda no banco.
+ * O provider escuta este evento e recarrega a matriz, para que o menu e as
+ * telas reflitam a nova configuracao sem exigir novo login.
+ */
+export const EVENTO_PERMISSOES_ATUALIZADAS = "faro:permissoes-atualizadas";
+
 interface ModuloSistema {
   id: string;
   titulo: string;
@@ -20,6 +27,7 @@ interface AcessosContexto {
   nivelDaRota: (rota: string) => NivelAcesso | null;
   podeAcessarRota: (rota: string) => boolean;
   podeEditarModulo: (moduloId: string) => boolean;
+  atualizarPermissoes: () => Promise<void>;
 }
 
 const Contexto = createContext<AcessosContexto | null>(null);
@@ -44,70 +52,80 @@ export function AcessosProvider({ children }: { children: ReactNode }) {
 
   const chavePapeis = papeis.join(",");
 
-  useEffect(() => {
-    let cancelado = false;
+  async function carregarMatriz() {
+    setCarregando(true);
+    try {
+      const [listaModulos, listaPermissoes] = await Promise.all([
+        supabase
+          .from("modulos_sistema")
+          .select("id, titulo, rota")
+          .order("ordem", { ascending: true }),
+        supabase.from("permissoes_modulo").select("modulo_id, papel, nivel"),
+      ]);
 
-    async function carregar() {
-      setCarregando(true);
-      try {
-        const [listaModulos, listaPermissoes] = await Promise.all([
-          supabase
-            .from("modulos_sistema")
-            .select("id, titulo, rota")
-            .order("ordem", { ascending: true }),
-          supabase.from("permissoes_modulo").select("modulo_id, papel, nivel"),
-        ]);
-
-        if (cancelado) return;
-
-        if (listaModulos.data) {
-          setModulos(
-            (listaModulos.data as ModuloSistema[]).filter(
-              (modulo) => typeof modulo.rota === "string" && modulo.rota.length > 0,
-            ),
-          );
-        }
-
-        if (listaPermissoes.data) {
-          const agrupado: Record<string, NivelPorPapel> = {};
-          for (const linha of listaPermissoes.data as {
-            modulo_id: string;
-            papel: string;
-            nivel: NivelAcesso;
-          }[]) {
-            if (!agrupado[linha.modulo_id]) agrupado[linha.modulo_id] = {};
-            agrupado[linha.modulo_id][linha.papel] = linha.nivel;
-          }
-          setPermissoes(agrupado);
-        }
-      } catch {
-        // Sem permissões carregadas, o acesso fica liberado e a edição fechada.
-        if (!cancelado) setPermissoes({});
-      } finally {
-        if (!cancelado) setCarregando(false);
+      if (listaModulos.data) {
+        setModulos(listaModulos.data as ModuloSistema[]);
       }
-    }
 
-    void carregar();
-    return () => {
-      cancelado = true;
-    };
+      if (listaPermissoes.data) {
+        const agrupado: Record<string, NivelPorPapel> = {};
+        for (const linha of listaPermissoes.data as {
+          modulo_id: string;
+          papel: string;
+          nivel: NivelAcesso;
+        }[]) {
+          if (!agrupado[linha.modulo_id]) agrupado[linha.modulo_id] = {};
+          agrupado[linha.modulo_id][linha.papel] = linha.nivel;
+        }
+        setPermissoes(agrupado);
+      }
+    } catch {
+      // Sem permissões carregadas, o acesso fica liberado e a edição fechada.
+      setPermissoes({});
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => {
+    void carregarMatriz();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chavePapeis]);
+
+  // Recarrega a matriz quando ela muda no banco (ex.: admin ajusta permissoes).
+  useEffect(() => {
+    function aoAlterarPermissoes() {
+      void carregarMatriz();
+    }
+    window.addEventListener(EVENTO_PERMISSOES_ATUALIZADAS, aoAlterarPermissoes);
+    return () => window.removeEventListener(EVENTO_PERMISSOES_ATUALIZADAS, aoAlterarPermissoes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chavePapeis]);
 
   const valor = useMemo<AcessosContexto>(() => {
     const nivelDoModulo = (moduloId: string): NivelAcesso | null => {
-      const porPapel = permissoes[moduloId];
-      // Módulo sem nenhuma linha na matriz: não há regra, então o acesso é livre.
-      if (!porPapel) return null;
+      // Módulo inexistente na matriz: não há regra, então o acesso é livre.
+      if (!modulos.some((modulo) => modulo.id === moduloId)) return null;
+      const porPapel = permissoes[moduloId] ?? {};
       const niveis = papeis
         .map((papel) => porPapel[papel])
         .filter((nivel): nivel is NivelAcesso => Boolean(nivel));
-      if (niveis.length === 0) return null;
+      // Módulo cadastrado na matriz, mas sem nenhuma regra para os papeis do
+      // usuário: o usuário não tem acesso a ele.
+      if (niveis.length === 0) return "nenhum";
       return nivelMaisAlto(niveis);
     };
 
     const nivelDaRota = (rota: string): NivelAcesso | null => {
-      const modulo = modulos.find((item) => item.rota === rota);
+      // A rota pode ser a de um módulo ou uma sub-rota dele (ex.: /contratos/123).
+      const modulo = modulos
+        .filter(
+          (item) =>
+            typeof item.rota === "string" &&
+            item.rota.length > 0 &&
+            (rota === item.rota || rota.startsWith(`${item.rota}/`)),
+        )
+        .sort((a, b) => (b.rota ?? "").length - (a.rota ?? "").length)[0];
       if (!modulo) return null;
       return nivelDoModulo(modulo.id);
     };
@@ -132,6 +150,7 @@ export function AcessosProvider({ children }: { children: ReactNode }) {
       nivelDaRota,
       podeAcessarRota,
       podeEditarModulo,
+      atualizarPermissoes: carregarMatriz,
     };
   }, [modulos, permissoes, carregando, papeis]);
 

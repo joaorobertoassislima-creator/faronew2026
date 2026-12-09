@@ -225,6 +225,50 @@ export async function criarUsuario(dados: DadosUsuario): Promise<string | null> 
 }
 
 /**
+ * Salva as alterações de um usuário pela Edge Function "gerenciar-usuarios".
+ *
+ * A edição passa pela Edge Function (e não pela RPC "atualizar_usuario")
+ * porque a função usa a API administrativa do Auth e do banco com a chave de
+ * serviço: assim o save não depende de permissão de escrita direta nas tabelas
+ * "profiles" e "user_roles" (que têm RLS restritivo) e a troca de senha, quando
+ * existe, sai no mesmo pedido.
+ *
+ * Devolve `null` em caso de sucesso ou a mensagem de erro.
+ */
+export async function salvarUsuario(
+  userId: string,
+  dados: DadosUsuario,
+): Promise<string | null> {
+  let data: unknown = null;
+  let error: unknown = null;
+
+  try {
+    ({ data, error } = await supabase.functions.invoke("gerenciar-usuarios", {
+      body: {
+        acao: "atualizar",
+        user_id: userId,
+        nome: textoOuNulo(dados.nome) ?? "",
+        matricula: textoOuNulo(dados.matricula) ?? "",
+        cargo: textoOuNulo(dados.cargo) ?? "",
+        setor: textoOuNulo(dados.setor) ?? "",
+        telefone: textoOuNulo(dados.telefone) ?? "",
+        departamento_id: textoOuNulo(dados.departamento_id),
+        ativo: dados.ativo !== false,
+        papeis: normalizarPapeis(dados.papeis),
+        senha: textoOuNulo(dados.senha) ?? "",
+      },
+    }));
+  } catch (falha) {
+    return "Não foi possível falar com o servidor: " + mensagemDeErro(falha);
+  }
+
+  if (error) return await erroDaFuncao(error);
+  const retorno = (data ?? {}) as { mensagem?: string; erro?: string };
+  if (retorno.erro) return retorno.erro;
+  return null;
+}
+
+/**
  * Redefine a senha de um usuário existente.
  *
  * Devolve `null` em caso de sucesso ou a mensagem de erro.
@@ -262,8 +306,13 @@ export async function atualizarUsuario(
   userId: string,
   dados: DadosUsuario,
 ): Promise<string | null> {
-  const departamento = textoOuNulo(dados.departamento_id);
+  // Prioriza a Edge Function (escrita com chave de serviço + troca de senha).
+  const problema = await salvarUsuario(userId, dados);
+  if (!problema) return null;
 
+  // Se a Edge Function estiver indisponível, tenta o caminho alternativo
+  // pela RPC do banco, para não perder a edição.
+  const departamento = textoOuNulo(dados.departamento_id);
   const { error } = await supabase.rpc("atualizar_usuario", {
     p_user_id: userId,
     p_nome: dados.nome ?? "",
@@ -277,17 +326,8 @@ export async function atualizarUsuario(
     p_remover_departamento: !departamento,
   });
 
-  if (error) return mensagemDeErro(error);
-
-  // Trocar a senha durante a edição é opcional e exige a API administrativa
-  // do Auth, então fica na Edge Function.
-  const senha = textoOuNulo(dados.senha);
-  if (senha) {
-    const problema = await redefinirSenhaUsuario(userId, senha);
-    if (problema) return problema;
-  }
-
-  return null;
+  if (!error) return null;
+  return `${problema} (falha também na gravação direta: ${mensagemDeErro(error)})`;
 }
 
 /**

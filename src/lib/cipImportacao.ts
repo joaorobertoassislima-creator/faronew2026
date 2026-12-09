@@ -382,37 +382,119 @@ export function gerarModeloCip(): string {
   return [cabecalho.join(";"), ...exemplos.map((linha) => linha.join(";"))].join("\n");
 }
 
-/** Grava a importação (cabeçalho e dados) no banco. */
+/** Quantidade de linhas gravadas por lote na tabela de registros. */
+export const LOTE_GRAVACAO_CIP = 500;
+
+/**
+ * Grava a importação (cabeçalho e dados) no banco.
+ *
+ * Arquivos grandes (dezenas de milhares de linhas) não cabem em um único
+ * insert: o banco cancela a instrução por tempo limite. Por isso o cabeçalho
+ * vai para `cip_importacoes` e os dados são gravados em lotes na tabela
+ * `cip_registros`.
+ */
 export async function salvarImportacaoCip(
   nomeArquivo: string,
   cabecalhos: ColunaCip[],
   linhas: string[][],
+  aoProgredir?: (enviados: number, total: number) => void,
 ): Promise<{ dados: ImportacaoCip | null; erro: string | null }> {
   const registros = linhasParaRegistros(cabecalhos, linhas);
-  const { data, error } = await supabase
+
+  const { data: cabecalho, error: erroCabecalho } = await supabase
     .from("cip_importacoes")
     .insert({
       nome_arquivo: nomeArquivo,
       cabecalhos,
-      linhas: registros,
+      linhas: [],
       total_linhas: registros.length,
     })
-    .select("id,nome_arquivo,cabecalhos,linhas,total_linhas,criado_em")
+    .select("id,nome_arquivo,cabecalhos,total_linhas,criado_em")
     .single();
 
-  if (error) return { dados: null, erro: error.message };
-  return { dados: data as ImportacaoCip, erro: null };
+  if (erroCabecalho) return { dados: null, erro: erroCabecalho.message };
+
+  const importacaoId = (cabecalho as { id: string }).id;
+  let enviados = 0;
+
+  for (let inicio = 0; inicio < registros.length; inicio += LOTE_GRAVACAO_CIP) {
+    const lote = registros.slice(inicio, inicio + LOTE_GRAVACAO_CIP).map((registro, indice) => ({
+      importacao_id: importacaoId,
+      ordem: inicio + indice,
+      dados: registro,
+    }));
+
+    const { error: erroLote } = await supabase.from("cip_registros").insert(lote);
+
+    if (erroLote) {
+      // Importação incompleta: remove o que já foi gravado.
+      await supabase.from("cip_registros").delete().eq("importacao_id", importacaoId);
+      await supabase.from("cip_importacoes").delete().eq("id", importacaoId);
+      return { dados: null, erro: erroLote.message };
+    }
+
+    enviados += lote.length;
+    aoProgredir?.(enviados, registros.length);
+  }
+
+  return {
+    dados: { ...(cabecalho as ImportacaoCip), linhas: [] },
+    erro: null,
+  };
+}
+
+/**
+ * Carrega os registros (linhas) de uma importação, lendo a tabela em
+ * páginas para não estourar o limite de linhas por requisição.
+ */
+export async function carregarRegistrosCip(
+  importacaoId: string,
+): Promise<Record<string, string>[]> {
+  const pagina = 1000;
+  const registros: Record<string, string>[] = [];
+  let inicio = 0;
+
+  for (;;) {
+    const { data, error } = await supabase
+      .from("cip_registros")
+      .select("dados")
+      .eq("importacao_id", importacaoId)
+      .order("ordem", { ascending: true })
+      .range(inicio, inicio + pagina - 1);
+
+    if (error) throw new Error(error.message);
+
+    const lote = (data ?? []) as { dados: Record<string, string> }[];
+    registros.push(...lote.map((item) => item.dados));
+
+    if (lote.length < pagina) break;
+    inicio += pagina;
+  }
+
+  if (registros.length === 0) {
+    // Importações gravadas antes da tabela cip_registros: usa o campo antigo.
+    const { data: legado, error: erroLegado } = await supabase
+      .from("cip_importacoes")
+      .select("linhas")
+      .eq("id", importacaoId)
+      .maybeSingle();
+
+    if (erroLegado) throw new Error(erroLegado.message);
+    return ((legado?.linhas ?? []) as Record<string, string>[]);
+  }
+
+  return registros;
 }
 
 /** Lista as importações já gravadas, da mais recente para a mais antiga. */
 export async function listarImportacoesCip(): Promise<ImportacaoCip[]> {
   const { data, error } = await supabase
     .from("cip_importacoes")
-    .select("id,nome_arquivo,cabecalhos,linhas,total_linhas,criado_em")
+    .select("id,nome_arquivo,cabecalhos,total_linhas,criado_em")
     .order("criado_em", { ascending: false });
 
   if (error) throw new Error(error.message);
-  return (data ?? []) as ImportacaoCip[];
+  return (data ?? []).map((item) => ({ ...(item as ImportacaoCip), linhas: [] }));
 }
 
 /** Remove uma importação já gravada. */

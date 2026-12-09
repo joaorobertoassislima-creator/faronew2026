@@ -5,6 +5,7 @@ import {
   Filter,
   Loader2,
   Percent,
+  Search,
   Trash2,
   Wallet,
 } from "lucide-react";
@@ -16,27 +17,18 @@ import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import ImportadorCip from "@/components/cip/ImportadorCip";
+import ModalDetalheCip from "@/components/cip/ModalDetalheCip";
 import {
+  agruparPorDocumento,
   colunaPorPapel,
   dataIso,
   listarImportacoesCip,
   removerImportacaoCip,
+  type GrupoCip,
   type ImportacaoCip,
   valorNumerico,
 } from "@/lib/cipImportacao";
 import { formatarDataISO, formatarMoeda } from "@/lib/format";
-
-/** Formata CNPJ/CPF sem formatação para exibição em tabela. */
-function formatarDocumento(valor: string): string {
-  const digitos = valor.replace(/\D/g, "");
-  if (digitos.length === 14) {
-    return `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`;
-  }
-  if (digitos.length === 11) {
-    return `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}`;
-  }
-  return valor;
-}
 
 /** Informa se a situação indica registro quitado. */
 function situacaoQuitada(valor: string): boolean {
@@ -61,6 +53,7 @@ export default function Cip() {
   const [termo, setTermo] = useState("");
   const [periodo, setPeriodo] = useState("todos");
   const [situacao, setSituacao] = useState("todos");
+  const [grupoAberto, setGrupoAberto] = useState<GrupoCip | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -162,6 +155,21 @@ export default function Cip() {
     situacaoRegistro,
   ]);
 
+  /**
+   * Categorização inteligente: os registros são agrupados pelo documento do
+   * cliente (Doc.Cliente) e os valores de cada grupo são somados.
+   */
+  const grupos = useMemo(
+    () =>
+      agruparPorDocumento(cabecalhos, filtrados, {
+        colunaValor,
+        colunaFornecedor,
+        colunaDocumento,
+        colunaContrato,
+      }),
+    [cabecalhos, filtrados, colunaValor, colunaFornecedor, colunaDocumento, colunaContrato],
+  );
+
   const indicadores = useMemo(() => {
     let total = 0;
     let emAberto = 0;
@@ -194,28 +202,6 @@ export default function Cip() {
     },
     [carregar, toast],
   );
-
-  function formatarCelula(chave: string, valor: string, tipo: string, papel?: string): string {
-    if (papel === "valor") {
-      const numero = valorNumerico(valor);
-      return numero === null ? valor || "—" : formatarMoeda(numero);
-    }
-    if (papel === "cnpj") return valor ? formatarDocumento(valor) : "—";
-    if (tipo === "moeda") {
-      const numero = valorNumerico(valor);
-      return numero === null ? valor || "—" : formatarMoeda(numero);
-    }
-    if (tipo === "data") {
-      const iso = dataIso(valor);
-      return iso ? formatarDataISO(iso) : valor || "—";
-    }
-    if (tipo === "documento") return valor ? formatarDocumento(valor) : "—";
-    if (tipo === "numero") {
-      const numero = valorNumerico(valor);
-      return numero === null ? valor || "—" : numero.toLocaleString("pt-BR");
-    }
-    return valor || "—";
-  }
 
   return (
     <div className="space-y-6">
@@ -370,10 +356,10 @@ export default function Cip() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Registros</CardTitle>
+          <CardTitle className="text-base">Clientes inadimplentes</CardTitle>
           <CardDescription>
             {selecionada
-              ? `Dados importados de ${selecionada.nome_arquivo}.`
+              ? `Registros de ${selecionada.nome_arquivo}, categorizados pelo documento do cliente (Doc.Cliente) com a soma dos valores.`
               : "Importe um arquivo CSV para listar as inadimplências."}
           </CardDescription>
         </CardHeader>
@@ -391,37 +377,55 @@ export default function Cip() {
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <Badge variant="outline">{filtrados.length} de {registros.length} registro(s)</Badge>
+                <Badge variant="outline">{grupos.length} cliente(s)</Badge>
                 <span>Total carregado: {formatarMoeda(indicadores.total)}</span>
               </div>
               <div className="max-h-[480px] overflow-auto rounded-md border border-border">
                 <table className="w-full text-left text-sm">
                   <thead className="sticky top-0 bg-muted/50">
                     <tr>
-                      {cabecalhos.map((coluna) => (
-                        <th key={coluna.chave} className="whitespace-nowrap px-3 py-2 font-medium">
-                          {coluna.rotulo}
-                        </th>
-                      ))}
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">Cliente</th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">Documento</th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">Registros</th>
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">Total</th>
+                      <th className="whitespace-nowrap px-3 py-2 text-right font-medium">Análise</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filtrados.map((registro, indice) => (
-                      <tr key={indice} className="border-t border-border">
-                        {cabecalhos.map((coluna) => (
-                          <td
-                            key={coluna.chave}
-                            className="max-w-[260px] truncate whitespace-nowrap px-3 py-2"
-                          >
-                            {formatarCelula(
-                              coluna.chave,
-                              registro[coluna.chave] ?? "",
-                              coluna.tipo,
-                              coluna.papel,
-                            )}
-                          </td>
-                        ))}
+                    {grupos.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
+                          Nenhum cliente encontrado com os filtros aplicados.
+                        </td>
                       </tr>
-                    ))}
+                    ) : (
+                      grupos.map((grupo) => (
+                        <tr key={grupo.chave} className="border-t border-border">
+                          <td className="max-w-[280px] truncate px-3 py-2 font-medium">
+                            {grupo.nome}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2">{grupo.documentoFormatado}</td>
+                          <td className="whitespace-nowrap px-3 py-2">
+                            <Badge variant="muted">{grupo.quantidade}</Badge>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 font-semibold">
+                            {formatarMoeda(grupo.total)}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="outline"
+                              aria-label={`Consultar dados analíticos de ${grupo.nome}`}
+                              title="Consultar dados analíticos"
+                              onClick={() => setGrupoAberto(grupo)}
+                            >
+                              <Search className="h-4 w-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -429,6 +433,13 @@ export default function Cip() {
           )}
         </CardContent>
       </Card>
+
+      <ModalDetalheCip
+        aberto={grupoAberto !== null}
+        aoFechar={() => setGrupoAberto(null)}
+        grupo={grupoAberto}
+        cabecalhos={cabecalhos}
+      />
     </div>
   );
 }
